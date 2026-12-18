@@ -1,0 +1,184 @@
+package dev.eventstore.ledger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Runs two independent API instances against one real PostgreSQL. Checks the books after every test. */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+abstract class IntegrationTest {
+	static final String OPERATOR = "test-operator-key-0123456789";
+	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
+	static final JdbcClient OWNER_DB;
+	private static ConfigurableApplicationContext secondInstance;
+
+	static {
+		POSTGRES.start();
+		OWNER_DB = JdbcClient.create(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
+				POSTGRES.getPassword()));
+	}
+
+	@DynamicPropertySource
+	static void settings(DynamicPropertyRegistry registry) {
+		registry.add("DB_URL", POSTGRES::getJdbcUrl);
+		registry.add("DB_APP_PASSWORD", () -> "app-password");
+		registry.add("DB_OWNER_USER", POSTGRES::getUsername);
+		registry.add("DB_OWNER_PASSWORD", POSTGRES::getPassword);
+		registry.add("LEDGER_OPERATOR_KEY", () -> OPERATOR);
+	}
+
+	@LocalServerPort
+	int firstPort;
+
+	/** Connected as the restricted ledger_app role, exactly like production code. */
+	@Autowired
+	JdbcClient appDb;
+
+	private final HttpClient http = HttpClient.newHttpClient();
+	private final JsonMapper json = new JsonMapper();
+
+	record Response(int status, JsonNode body) {
+		String text(String field) {
+			return body.get(field).asString();
+		}
+	}
+
+	@AfterEach
+	void booksStillBalance() {
+		Response report = get(OPERATOR, "/v1/integrity");
+		assertThat(report.body().get("ok").asBoolean()).as(report.body().toString()).isTrue();
+	}
+
+	/** Even numbers go to the first instance, odd numbers to the second. */
+	private int port(int instance) {
+		if (instance % 2 == 0) {
+			return firstPort;
+		}
+		synchronized (IntegrationTest.class) {
+			if (secondInstance == null) {
+				secondInstance = new SpringApplicationBuilder(LedgerApplication.class).run("--server.port=0",
+						"--DB_URL=" + POSTGRES.getJdbcUrl(), "--DB_APP_PASSWORD=app-password",
+						"--DB_OWNER_USER=" + POSTGRES.getUsername(), "--DB_OWNER_PASSWORD=" + POSTGRES.getPassword(),
+						"--LEDGER_OPERATOR_KEY=" + OPERATOR);
+			}
+			return Integer.parseInt(secondInstance.getEnvironment().getProperty("local.server.port"));
+		}
+	}
+
+	private Response send(int instance, String apiKey, String path, HttpRequest.Builder request) {
+		try {
+			request.uri(URI.create("http://localhost:" + port(instance) + path));
+			if (apiKey != null) {
+				request.header("Authorization", "Bearer " + apiKey);
+			}
+			for (int attempt = 1;; attempt++) {
+				try {
+					var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+					return new Response(response.statusCode(), json.readTree(response.body()));
+				}
+				catch (ConnectException e) {
+					// A burst can overflow the operating system's accept queue. Retry like a real client.
+					if (attempt == 50) {
+						throw e;
+					}
+					Thread.sleep(100);
+				}
+			}
+		}
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	Response get(String apiKey, String path) {
+		return send(0, apiKey, path, HttpRequest.newBuilder());
+	}
+
+	Response post(int instance, String apiKey, String idempotencyKey, String path, String body) {
+		var request = HttpRequest.newBuilder()
+			.header("Content-Type", "application/json")
+			.POST(HttpRequest.BodyPublishers.ofString(body));
+		if (idempotencyKey != null) {
+			request.header("Idempotency-Key", idempotencyKey);
+		}
+		return send(instance, apiKey, path, request);
+	}
+
+	Response post(String apiKey, String path, String body) {
+		return post(0, apiKey, UUID.randomUUID().toString(), path, body);
+	}
+
+	String newClient(String role) {
+		return post(OPERATOR, "/v1/clients", "{\"name\":\"test\",\"role\":\"%s\"}".formatted(role)).text("apiKey");
+	}
+
+	String openAccount(String apiKey, String kind, String currency) {
+		return post(apiKey, "/v1/accounts", "{\"kind\":\"%s\",\"currency\":\"%s\"}".formatted(kind, currency))
+			.text("accountId");
+	}
+
+	String fundedWallet(String apiKey, long amount) {
+		String id = openAccount(apiKey, "WALLET", "INR");
+		assertThat(post(OPERATOR, "/v1/deposits", "{\"accountId\":\"%s\",\"amount\":\"%d\"}".formatted(id, amount)).status())
+			.isEqualTo(201);
+		return id;
+	}
+
+	static String transfer(String from, String to, String amount) {
+		return "{\"fromAccountId\":\"%s\",\"toAccountId\":\"%s\",\"amount\":\"%s\"}".formatted(from, to, amount);
+	}
+
+	long balance(String apiKey, String accountId) {
+		return Long.parseLong(get(apiKey, "/v1/accounts/" + accountId + "/balance").text("balance"));
+	}
+
+	interface Call {
+		Response run(int number);
+	}
+
+	/** Holds all callers at a gate, then releases them together. */
+	List<Response> simultaneously(int count, Call call) throws Exception {
+		port(1); // start the second instance before the race
+		var gate = new CountDownLatch(1);
+		try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+			var running = IntStream.range(0, count).mapToObj(i -> threads.submit((Callable<Response>) () -> {
+				gate.await();
+				return call.run(i);
+			})).toList();
+			gate.countDown();
+			return running.stream().map(f -> {
+				try {
+					return f.get();
+				}
+				catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+			}).toList();
+		}
+	}
+}

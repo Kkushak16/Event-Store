@@ -1,0 +1,40 @@
+# Local demo: PostgreSQL and two API instances. Ports are only open on this machine.
+# The default passwords are for local use. Override them with environment variables anywhere else.
+x-api: &api
+  build: .
+  image: event-store
+  depends_on:
+    db:
+      condition: service_healthy
+  environment:
+    DB_URL: jdbc:postgresql://db:5432/ledger
+    DB_OWNER_USER: ledger_owner
+    DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:-local-owner-password}
+    DB_APP_PASSWORD: ${DB_APP_PASSWORD:-local-app-password}
+    LEDGER_OPERATOR_KEY: ${LEDGER_OPERATOR_KEY:-local-operator-key}
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ledger_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:-local-owner-password}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # -h: the server started during first-time setup listens on the socket only.
+      test: pg_isready -h localhost -U ledger_owner -d ledger
+      interval: 2s
+      retries: 30
+
+  api1:
+    <<: *api
+    ports: ["127.0.0.1:8081:8080"]
+
+  api2:
+    <<: *api
+    ports: ["127.0.0.1:8082:8080"]
+
+volumes:
+  db:
