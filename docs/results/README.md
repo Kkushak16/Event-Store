@@ -1,0 +1,73 @@
+# Load and crash test results
+
+19 December 2026. No ledger rule was broken in any run. The speed target was missed at 1,000 users.
+
+Every scenario starts with an empty database. Afterwards, the runner rebuilds all balances from the events, checks that each transaction balances, and checks that each one belongs to exactly one idempotency key. The results are from one run of each scenario on the commit that added this file, except where marked "before".
+
+## Correctness under load
+
+| Scenario | Result |
+|---|---|
+| 1,000 simultaneous ₹1 payments from a ₹100 wallet | 100 accepted, 900 rejected, balance ₹0 |
+| One payment sent 1,000 times at once | Charged once |
+| 1,000 payments in opposite directions between two wallets | Balances unchanged |
+| 1,000 users pay one merchant at once | Every payment arrived, minus the 2% fee |
+| PostgreSQL killed during traffic, then restarted | 19,793 confirmed payments, 0 lost, 0 duplicated |
+| One of two API servers killed, then restarted | 26,029 confirmed payments, 0 lost, 0 duplicated |
+
+In the crash tests, the process gets `SIGKILL` about 10 seconds into the traffic. Clients retry with the same idempotency key. "Confirmed" means a client received `201`, and every confirmed ID is then looked up in the database. This covers process crashes, not power loss or a damaged disk.
+
+## Speed
+
+Mixed traffic: 50% payments between users, 20% merchant payments, 30% balance checks. Times are for transfers, measured by the client.
+
+| Load | p50 | p95 | p99 |
+|---|---|---|---|
+| 250 requests/s | 5 ms | 8 ms | 11 ms |
+| 500 requests/s | 14 ms | 940 ms | 1,335 ms |
+| 750 requests/s | 5 ms | 11 ms | 32 ms |
+| 1,000 requests/s | 6 ms | 110 ms | 212 ms |
+| 1,500 requests/s offered, about 990 served | 140 ms | 699 ms | 1,023 ms |
+| **1,000 users for 60 s, about 860 requests/s** | **70 ms** | **631 ms** | **1,146 ms** |
+
+**The target was p95 under 200 ms at 1,000 users. It was missed.** In calm parts of that run, p95 inside the API was 16 to 76 ms. It rose above one second when CPU use across the whole machine rose to about 75%. The slow 500 requests/s step shows the same kind of short stall, and its cause is not confirmed.
+
+![Grafana dashboard during the 1,000-user run](dashboard.png)
+
+## The bottleneck, and what changed
+
+Every merchant payment updates the same fee account. At first, a payment locked that row at the start and held it until commit, so paid transfers levelled off at about 170 per second and other requests ran out of database connections while they waited.
+
+Fee and cash accounts have no minimum balance, so nothing needs to be checked while they are locked. They are now updated last, which shortens the lock.
+
+| | Before | After |
+|---|---|---|
+| 1,000 users: requests completed in 60 s | 42,608 | 51,358 |
+| 1,000 users: transfer p95 | 1,265 ms | 631 ms |
+| 1,500 requests/s: requests served in 10 s | 5,799 | 9,883 |
+
+This compares one run of each. Results vary between runs, so treat it as a clear direction and not an exact gain. The next step would be splitting the fee account into several rows.
+
+## Limits of these tests
+
+- The load generator, two API servers, PostgreSQL and monitoring shared one laptop: Intel i7-13620H, 16 GB RAM, Windows 11 and Docker Desktop. They competed for the same CPU.
+- The traffic run lasted one minute. Slow problems, such as memory growth, need a longer run and have not been tested.
+- The highest load was 1,500 requests per second. An attempt with 5,000 simulated users ran the laptop out of memory.
+- With the database down under full load, an API request took 12.7 seconds to return `503`, because it queued behind others that were also waiting.
+- For about 20 seconds after a restart, the Java servers are slower. That period is reported separately as `cold_start` in the JSON files.
+
+## Run them yourself
+
+You need Docker and Bash (Git Bash works on Windows). Allow about 6 GB of free memory.
+
+```bash
+load/run.sh races      # exact-result race conditions
+load/run.sh traffic    # 1,000 users for one minute
+load/run.sh ramp       # 250 to 1,500 requests per second
+load/run.sh kill-db    # kill PostgreSQL during traffic
+load/run.sh kill-app   # kill one API server during traffic
+
+SECONDS_PER_STEP=600 load/run.sh traffic   # ten minutes
+```
+
+Versions: Java 21, Spring Boot 4.2.1, PostgreSQL 18.7 with default settings, k6 2.4.0. Each API server had 1 GB of memory and 10 database connections. PostgreSQL had 1 GB.

@@ -6,6 +6,7 @@ import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -159,16 +160,17 @@ public class Ledger {
 
 	private TransactionView post(Client caller, MoneyMoved event) {
 		List<Posting> postings = event.postings();
-		// Locking in account order prevents deadlocks. The event gets its number while holding the
-		// locks, so event order matches balance order for every account.
-		Map<UUID, Account> locked = db.sql(ACCOUNT + "WHERE a.id IN (:ids) ORDER BY a.id FOR UPDATE OF b")
+		// Customer accounts are locked first, in account order, which prevents deadlocks. The event gets
+		// its number while holding the locks, so event order matches balance order for these accounts.
+		Map<UUID, Account> accounts = db
+			.sql(ACCOUNT + "WHERE a.id IN (:ids) AND b.min_balance IS NOT NULL ORDER BY a.id FOR UPDATE OF b")
 			.param("ids", postings.stream().map(Posting::accountId).toList())
 			.query(Account.class)
 			.list()
 			.stream()
 			.collect(Collectors.toMap(Account::id, Function.identity()));
 		for (Posting p : postings) {
-			Account a = locked.get(p.accountId());
+			Account a = accounts.computeIfAbsent(p.accountId(), this::find);
 			if (a.minBalance() != null
 					&& a.balance() + a.kind().change(p.direction(), p.amount()) < a.minBalance()) {
 				throw new ResponseStatusException(UNPROCESSABLE_CONTENT, "Insufficient funds");
@@ -182,10 +184,15 @@ public class Ledger {
 					VALUES (?, ?, ?, ?, ?)""")
 				.params(event.transactionId(), p.accountId(), event.currency(), p.direction().name(), p.amount())
 				.update();
-			db.sql("UPDATE account_balances SET balance = balance + ?, last_event_seq = ? WHERE account_id = ?")
-				.params(locked.get(p.accountId()).kind().change(p.direction(), p.amount()), seq, p.accountId())
-				.update();
 		}
+		// System accounts are shared by everyone and have no minimum to check, so they are updated last
+		// to hold their lock briefly. Their events may apply out of order, hence greatest().
+		postings.stream().sorted(Comparator.comparing(p -> !accounts.get(p.accountId()).kind().isCustomer())).forEach(p -> db
+			.sql("""
+					UPDATE account_balances SET balance = balance + ?, last_event_seq = greatest(last_event_seq, ?)
+					WHERE account_id = ?""")
+			.params(accounts.get(p.accountId()).kind().change(p.direction(), p.amount()), seq, p.accountId())
+			.update());
 		return switch (event) {
 			case FundsDeposited d -> view(d, d.amount(), 0);
 			case TransferPosted t -> view(t, t.amount(), t.fee());

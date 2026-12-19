@@ -25,13 +25,27 @@ Run them yourself. You need Java 21 and Docker:
 ./mvnw verify
 ```
 
+## Load and crash tests
+
+k6 simulates 1,000 users against two API servers in containers. Full numbers and limits are in the [test report](docs/results/README.md).
+
+| Test | Result |
+|---|---|
+| PostgreSQL killed during traffic | 19,793 confirmed payments, 0 lost, 0 duplicated |
+| One API server killed during traffic | 26,029 confirmed payments, 0 lost, 0 duplicated |
+| 1,000 users for one minute, all on one laptop | 51,358 requests, no errors, transfer p95 631 ms (target was 200 ms) |
+
+```bash
+load/run.sh kill-db
+```
+
 ## Run it
 
 ```bash
 docker compose up --build
 ```
 
-This starts PostgreSQL and two API instances, on ports 8081 and 8082. The operator key for local use is `local-operator-key`.
+This starts PostgreSQL and two API instances, on ports 8081 and 8082. Add `--profile monitoring` before `up` for a Grafana dashboard on port 3000. The operator key for local use is `local-operator-key`.
 
 ```bash
 # Create a client. The API key is shown once.
@@ -65,9 +79,9 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 One database transaction does all of this:
 
 1. Claim the `Idempotency-Key`. A duplicate waits here, then gets the saved response.
-2. Lock the balances in account order, which prevents deadlocks.
+2. Lock the customer balances in account order, which prevents deadlocks.
 3. Check the available funds.
-4. Insert the event, the transaction and its entries, then update the balances.
+4. Insert the event, the transaction and its entries, then update the balances. The shared fee and cash accounts come last, so their locks are short.
 5. Save the response and commit. PostgreSQL checks that debits equal credits before it accepts the commit.
 
 ## Design choices
@@ -79,11 +93,11 @@ One database transaction does all of this:
 
 ## Known limits
 
-- All paid transfers in one currency update the same fee account, so they run one at a time. This is the expected first bottleneck and has not been measured yet.
+- All paid transfers in one currency update the same fee account, so those updates run one at a time. This is the first bottleneck found in the load tests.
 - The integrity check replays every event, so it gets slower as the ledger grows.
 - Someone with full database access could change events, entries and balances consistently. Detecting that needs signed hashes stored elsewhere, which is planned.
 - There is no rate limiting, TLS or API key revocation yet.
 
 ## Next
 
-Load and crash testing with k6, then holds, refunds and time-travel queries, then tamper evidence, then replaying history under different rules.
+Holds, refunds and time-travel queries, then tamper evidence, then replaying history under different rules.
