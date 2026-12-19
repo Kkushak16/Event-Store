@@ -7,12 +7,19 @@ x-api: &api
   depends_on:
     db:
       condition: service_healthy
+    keys:
+      condition: service_completed_successfully
+  volumes:
+    - seals:/seals
   environment:
     DB_URL: jdbc:postgresql://db:5432/ledger
     DB_OWNER_USER: ledger_owner
     DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:-local-owner-password}
     DB_APP_PASSWORD: ${DB_APP_PASSWORD:-local-app-password}
     LEDGER_OPERATOR_KEY: ${LEDGER_OPERATOR_KEY:-local-operator-key}
+    LEDGER_SIGNING_KEY_FILE: /seals/private.pem
+    LEDGER_PUBLIC_KEY_FILE: /seals/public.pem
+    LEDGER_ANCHOR_FILE: /seals/anchors.log
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 
 services:
@@ -30,6 +37,24 @@ services:
       test: pg_isready -h localhost -U ledger_owner -d ledger
       interval: 2s
       retries: 30
+
+  # Creates the signing key on the first start. It is never in the repository or the database.
+  keys:
+    image: postgres:18 # already needed, and has openssl
+    mem_limit: 64m
+    volumes:
+      - seals:/seals
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        cd /seals
+        if [ ! -f public.pem ]; then
+          umask 077
+          openssl genpkey -algorithm ed25519 -out private.pem
+          openssl pkey -in private.pem -pubout -out public.pem
+          chmod 644 public.pem
+          chown -R 1000:1000 /seals
+        fi
 
   api1:
     <<: *api
@@ -73,4 +98,5 @@ services:
       - ./docs/results:/results
 
 volumes:
+  seals:
   db:

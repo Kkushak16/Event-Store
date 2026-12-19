@@ -3,6 +3,7 @@ package dev.eventstore.ledger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.DriverManager;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -111,9 +112,26 @@ class DatabaseRulesTest extends IntegrationTest {
 			"UPDATE transactions SET id = id", "DELETE FROM transactions", "DELETE FROM idempotency_keys",
 			"UPDATE account_balances SET min_balance = NULL", "DELETE FROM period_closes",
 			"UPDATE adjustments SET amount = 1", "UPDATE holds SET amount = 1",
+			"UPDATE seal_batches SET root = ''", "DELETE FROM sealed_events",
 			"INSERT INTO events (type, payload, recorded_at) VALUES ('Backdated', '{}', '2000-01-01')" })
 	void appCannotRewriteHistory(String sql) {
 		assertThatThrownBy(() -> appDb.sql(sql).update()).hasStackTraceContaining("permission denied");
+	}
+
+	@Test
+	void eventHappeningNowIsAcceptedWhenTheClockReadsEarlier() throws Exception {
+		try (var connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+				var sql = connection.createStatement()) {
+			connection.setAutoCommit(false); // never committed, so nothing is left behind
+			sql.execute("CREATE SCHEMA slow");
+			sql.execute("CREATE FUNCTION slow.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS "
+					+ "'SELECT pg_catalog.now() - interval ''1 second'''");
+			sql.execute("SET LOCAL search_path = slow, public, pg_catalog");
+			assertThat(sql.executeUpdate("INSERT INTO events (type, payload) VALUES ('Now', '{}')")).isEqualTo(1);
+			assertThatThrownBy(() -> sql.executeUpdate(
+					"INSERT INTO events (type, payload, effective_at) VALUES ('Later', '{}', now() + interval '1 second')"))
+				.hasStackTraceContaining("in the future");
+		}
 	}
 
 	@Test

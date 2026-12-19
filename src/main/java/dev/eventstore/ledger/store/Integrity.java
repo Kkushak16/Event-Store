@@ -4,42 +4,49 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.BalanceChange;
-import dev.eventstore.ledger.domain.Direction;
 import dev.eventstore.ledger.domain.LedgerEvent;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountOpened;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountStatusChanged;
+import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
+import dev.eventstore.ledger.domain.LedgerEvent.RefundPosted;
+import dev.eventstore.ledger.domain.LedgerEvent.TransactionReversed;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Rebuilds every balance from the events and compares the result with what is stored. */
+/** Rebuilds entries and balances from the events, compares them with what is stored, and checks the seals. */
 @Service
 public class Integrity {
 	private final JdbcClient db;
 	private final JsonMapper json;
+	private final Seals seals;
 
-	Integrity(JdbcClient db, JsonMapper json) {
+	Integrity(JdbcClient db, JsonMapper json, Seals seals) {
 		this.db = db;
 		this.json = json;
+		this.seals = seals;
 	}
 
 	public record Report(boolean ok, long eventsChecked, List<String> problems) {
 	}
 
-	private record Total(UUID accountId, Direction direction, long amount) {
+	private record EventWithEntries(long seq, String type, String payload, String entries) {
 	}
 
 	// One snapshot for all queries, so writes in progress cannot look like problems.
 	// shortcut: replays all events on every call, add checkpoints when this gets slow.
 	@Transactional(isolation = Isolation.REPEATABLE_READ, readOnly = true)
 	public Report check() {
+		List<SealBatch> published = seals.published(); // before the first query takes the snapshot
 		var problems = new ArrayList<String>();
 		report(problems, "Transaction %s does not balance", """
 				SELECT t.id::text FROM transactions t LEFT JOIN entries e ON e.transaction_id = t.id
@@ -65,13 +72,23 @@ public class Integrity {
 		var replayed = new HashMap<UUID, BalanceChange>();
 		var statuses = new HashMap<UUID, AccountStatus>();
 		long[] count = { 0 };
-		try (var events = db.sql("SELECT seq, type, payload::text AS payload FROM events ORDER BY seq")
+		try (var events = db.sql("""
+				SELECT ev.seq, ev.type, ev.payload::text AS payload, (
+				    SELECT string_agg(concat_ws(' ', t.id, t.reverses_id, t.refunds_id, e.account_id, e.direction,
+				                                e.amount, e.currency), ', ' ORDER BY e.id)
+				    FROM transactions t LEFT JOIN entries e ON e.transaction_id = t.id
+				    WHERE t.event_seq = ev.seq) AS entries
+				FROM events ev ORDER BY ev.seq""")
 			.withFetchSize(1000)
-			.query(StoredEvent.class)
+			.query(EventWithEntries.class)
 			.stream()) {
 			events.forEach(row -> {
 				count[0]++;
-				LedgerEvent event = row.parse(json);
+				LedgerEvent event = new StoredEvent(row.seq(), row.type(), row.payload()).parse(json);
+				String expected = entries(event);
+				if (!Objects.equals(expected, row.entries())) {
+					problems.add("Event %d should have entries [%s] but has [%s]".formatted(row.seq(), expected, row.entries()));
+				}
 				if (event instanceof AccountOpened a) {
 					accounts.put(a.accountId(), a);
 					replayed.put(a.accountId(), BalanceChange.NONE);
@@ -84,20 +101,6 @@ public class Integrity {
 			});
 		}
 
-		var fromEntries = new HashMap<UUID, Long>();
-		accounts.keySet().forEach(id -> fromEntries.put(id, 0L));
-		db.sql("SELECT account_id, direction, sum(amount)::bigint AS amount FROM entries GROUP BY account_id, direction")
-			.query(Total.class)
-			.list()
-			.forEach(t -> {
-				AccountOpened a = accounts.get(t.accountId());
-				if (a == null) {
-					problems.add("Account " + t.accountId() + " has entries but was never opened");
-				}
-				else {
-					fromEntries.merge(t.accountId(), a.kind().change(t.direction(), t.amount()), Math::addExact);
-				}
-			});
 		var cached = new HashMap<UUID, BalanceChange>();
 		db.sql("SELECT account_id, balance, held, status FROM account_balances").query(rs -> {
 			UUID id = rs.getObject(1, UUID.class);
@@ -112,7 +115,6 @@ public class Integrity {
 			held.put(rs.getObject(1, UUID.class), rs.getLong(2));
 		});
 
-		compare("entries", replayed, BalanceChange::balance, fromEntries::get, problems);
 		compare("the cache", replayed, Function.identity(), cached::get, problems);
 		compare("open holds", replayed, BalanceChange::held, id -> held.getOrDefault(id, 0L), problems);
 		accounts.forEach((id, a) -> {
@@ -120,7 +122,25 @@ public class Integrity {
 				problems.add("Account " + id + " is below its minimum balance");
 			}
 		});
+		seals.verify(published, problems);
 		return new Report(problems.isEmpty(), count[0], problems);
+	}
+
+	/** In the same form as the query above. Null when the event moves no money. */
+	private static String entries(LedgerEvent event) {
+		if (!(event instanceof MoneyMoved m)) {
+			return null;
+		}
+		String original = switch (m) {
+			case TransactionReversed r -> r.originalId() + " ";
+			case RefundPosted r -> r.originalId() + " ";
+			default -> "";
+		};
+		return m.postings()
+			.stream()
+			.map(p -> "%s %s%s %s %d %s".formatted(m.transactionId(), original, p.accountId(), p.direction(), p.amount(),
+					m.currency()))
+			.collect(Collectors.joining(", "));
 	}
 
 	private void report(List<String> problems, String message, String sql) {

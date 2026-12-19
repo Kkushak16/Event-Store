@@ -1,8 +1,8 @@
 # Load and crash test results
 
-19 December 2026. No ledger rule was broken in any run. The speed target was missed at 1,000 users.
+19 and 20 December 2026. No ledger rule was broken in any run. The speed target was missed at 1,000 users.
 
-Every scenario starts with an empty database. Afterwards, the runner rebuilds all balances from the events, checks that each transaction balances, and checks that each one belongs to exactly one idempotency key. The results are from one run of each scenario on the commit that added this file, except where marked "before".
+Every scenario starts with an empty database. Afterwards, the runner rebuilds all balances from the events, checks that each transaction balances, and checks that each one belongs to exactly one idempotency key. The crash results are from the version with tamper evidence. The speed tables are from an earlier version, before holds and tamper evidence, with one run of each scenario.
 
 ## Correctness under load
 
@@ -12,10 +12,10 @@ Every scenario starts with an empty database. Afterwards, the runner rebuilds al
 | One payment sent 1,000 times at once | Charged once |
 | 1,000 payments in opposite directions between two wallets | Balances unchanged |
 | 1,000 users pay one merchant at once | Every payment arrived, minus the 2% fee |
-| PostgreSQL killed during traffic, then restarted | 19,793 confirmed payments, 0 lost, 0 duplicated |
-| One of two API servers killed, then restarted | 26,029 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic, then restarted | 19,627 confirmed payments, 0 lost, 0 duplicated |
+| One of two API servers killed, then restarted | 23,774 confirmed payments, 0 lost, 0 duplicated |
 
-In the crash tests, the process gets `SIGKILL` about 10 seconds into the traffic. Clients retry with the same idempotency key. "Confirmed" means a client received `201`, and every confirmed ID is then looked up in the database. This covers process crashes, not power loss or a damaged disk.
+In the crash tests, the process gets `SIGKILL` at least 10 seconds into the traffic. Clients retry with the same idempotency key. "Confirmed" means a client received `201`, and every confirmed ID is then looked up in the database. This covers process crashes, not power loss or a damaged disk.
 
 ## Speed
 
@@ -50,7 +50,7 @@ This compares one run of each. Results vary between runs, so treat it as a clear
 
 ## After adding holds and corrections
 
-The tables above were measured before holds, refunds and accounting periods existed, and the crash tests have not been repeated since. This compares both versions at 500 requests per second for 25 seconds, two runs each, in turn, without the monitoring containers. Times are for transfers.
+The speed tables above were measured before holds, refunds and accounting periods existed. This compares both versions at 500 requests per second for 25 seconds, two runs each, in turn, without the monitoring containers. Times are for transfers.
 
 | | Before, runs 1 and 2 | After, runs 1 and 2 |
 |---|---|---|
@@ -59,6 +59,24 @@ The tables above were measured before holds, refunds and accounting periods exis
 | p99 | 8 and 43 ms | 13 and 25 ms |
 
 A typical transfer takes about 1 ms longer. The race scenario was repeated and still gives exact results. When 1,000 users pay one merchant at once, the median wait was 3.9 s, up from 3.0 s, in one run of each.
+## After adding tamper evidence
+
+The same comparison, two runs each, between the version before sealing and the version with it:
+
+| | Before, runs 1 and 2 | After, runs 1 and 2 |
+|---|---|---|
+| p50 | 5 and 4 ms | 5 and 3 ms |
+| p95 | 8 and 7 ms | 8 and 5 ms |
+| p99 | 20 and 11 ms | 24 and 6 ms |
+
+Sealing has no measurable effect on transfers, because it happens in the background. After one crash test, all 34,332 events were sealed, and the full integrity check of those events took 1.5 seconds.
+
+## A bug these tests found
+
+A few valid payments, about one in tens of thousands, were refused with "Effective time is in the future". The rule against future dates compared the start time of a transaction with the clock a few milliseconds later. The clock in Docker sometimes jumps back by about 2 ms, so a payment dated "now" could look like a future one. No money was lost.
+
+The rule now always accepts "now", and a test simulates a slow clock. Four runs after the fix, with about 100,000 payments, had no refused payments.
+
 ## Limits of these tests
 
 - The load generator, two API servers, PostgreSQL and monitoring shared one laptop: Intel i7-13620H, 16 GB RAM, Windows 11 and Docker Desktop. They competed for the same CPU.

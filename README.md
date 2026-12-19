@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kkushak16/Event-Store/actions/workflows/ci.yml/badge.svg)](https://github.com/Kkushak16/Event-Store/actions/workflows/ci.yml)
 
-A backend service that moves money between accounts and stays correct under races, retries and concurrent servers. Every change is an immutable event. Every transaction has debits equal to credits. Every balance can be rebuilt from the events.
+A backend service that moves money between accounts and stays correct under races, retries and concurrent servers. Every change is an immutable event. Every transaction has debits equal to credits. Every balance can be rebuilt from the events, and signed seals reveal changes to history, even by someone who controls the database.
 
 Built with Java 21, Spring Boot, PostgreSQL and plain SQL. **This is a learning project that uses play money only.**
 
@@ -23,8 +23,11 @@ The tests run two API instances against a real PostgreSQL database, and rebuild 
 | 1,200 random operations from 8 groups of customers at once, covering every event type | Every rule still holds |
 | One client reading or spending another's money | `404`, nothing moves |
 | The database owner edits an entry | The integrity check reports it |
+| The database owner changes a payment in the event, entries and balances, so that everything still adds up | The seal reports it |
+| The database owner recalculates the hashes | The signature is wrong without the signing key |
+| The database owner deletes the newest seals | The published seals reveal it |
 
-Run them yourself. You need Java 21 and Docker:
+Run them yourself. You need Java 21, Docker and Node 20 or later:
 
 ```bash
 ./mvnw verify
@@ -36,8 +39,8 @@ k6 simulates 1,000 users against two API servers in containers. Full numbers and
 
 | Test | Result |
 |---|---|
-| PostgreSQL killed during traffic | 19,793 confirmed payments, 0 lost, 0 duplicated |
-| One API server killed during traffic | 26,029 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic | 19,627 confirmed payments, 0 lost, 0 duplicated |
+| One API server killed during traffic | 23,774 confirmed payments, 0 lost, 0 duplicated |
 | 1,000 users for one minute, all on one laptop | 51,358 requests, no errors, transfer p95 631 ms (target was 200 ms) |
 
 ```bash
@@ -89,7 +92,8 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `GET /v1/accounts/{id}/balance` | Owner, operator, auditor | Balance, held and available money |
 | `GET /v1/accounts/{id}/balance?as_of=&known_at=` | Owner, operator, auditor | Balance at a past time, as known at a past time |
 | `GET /v1/accounts/{id}/entries` | Owner, operator, auditor | Statement, newest first |
-| `GET /v1/integrity` | Operator, auditor | Check the whole ledger |
+| `GET /v1/transactions/{id}/receipt` | Owner of an account in it, operator, auditor | Signed proof of a transaction |
+| `GET /v1/integrity` | Operator, auditor | Check the whole ledger and all seals |
 
 Every `POST` that changes the ledger needs an `Idempotency-Key` header.
 
@@ -101,6 +105,32 @@ Each event stores two times: when it happened (`effective_at`) and when the ledg
 - `?as_of=2025-01-31T23:59:59Z&known_at=2025-02-01T00:00:00Z` does not. This is what a report printed on 1 February said.
 
 Closing an accounting day stops any later event from taking effect on it, so closed reports cannot change.
+
+## Tamper evidence
+
+Database permissions stop the app from changing history, but not the database's own administrator. So every second, a worker seals the new events:
+
+1. Each event is hashed, and the hashes are combined into a Merkle tree with one root.
+2. The root, together with the previous root, is signed with an Ed25519 key that is never in the database.
+3. The signed root is added to a file outside the database.
+
+Changing an old event changes the root, which breaks the signature. Deleting the newest batches leaves valid signatures, but the published file still lists them.
+
+A receipt proves that one transaction is in a signed batch, without showing the other events. Anyone can check it without trusting the ledger. The checker shares no code with the server:
+
+```bash
+curl localhost:8081/v1/transactions/<transactionId>/receipt -H "Authorization: Bearer <apiKey>" > receipt.json
+docker compose cp api1:/seals/public.pem .
+docker compose cp api1:/seals/anchors.log .
+node verify/verify.mjs receipt.json public.pem anchors.log
+```
+
+What this does not do:
+
+- It detects changes and does not prevent them.
+- An event is unprotected until it is sealed and published, normally one to two seconds.
+- The published file is only as safe as the place it is stored. Locally it is in a Docker volume. In real use, copy it to a place that the ledger's administrators cannot change.
+- Someone who controls the running server has the signing key. Only copies of the published file that are stored elsewhere protect against that.
 
 ## How a transfer works
 
@@ -125,8 +155,8 @@ One database transaction does all of this:
 ## Known limits
 
 - All paid transfers in one currency update the same fee account, so those updates run one at a time. This is the first bottleneck found in the load tests.
-- The integrity check replays every event, so it gets slower as the ledger grows.
-- Someone with full database access could change events, entries and balances consistently. Detecting that needs signed hashes stored elsewhere, which is planned.
+- The integrity check replays every event and recomputes every hash, so it gets slower as the ledger grows.
+- There is one signing key and no way to replace it yet.
 - A time-travel balance adds up every entry of the account, so it gets slower for accounts with a long history.
 - Time travel covers balances, not held money.
 - A refund does not return the platform fee. A reversal does.
@@ -134,4 +164,4 @@ One database transaction does all of this:
 
 ## Next
 
-Tamper evidence, then replaying history under different rules.
+Replaying history under different rules, such as a different fee.

@@ -18,6 +18,7 @@ import dev.eventstore.ledger.store.Client;
 import dev.eventstore.ledger.store.Clients;
 import dev.eventstore.ledger.store.Integrity;
 import dev.eventstore.ledger.store.Ledger;
+import dev.eventstore.ledger.store.Seals;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -45,11 +46,13 @@ class LedgerController {
 	private final Ledger ledger;
 	private final Clients clients;
 	private final Integrity integrity;
+	private final Seals seals;
 
-	LedgerController(Ledger ledger, Clients clients, Integrity integrity) {
+	LedgerController(Ledger ledger, Clients clients, Integrity integrity, Seals seals) {
 		this.ledger = ledger;
 		this.clients = clients;
 		this.integrity = integrity;
+		this.seals = seals;
 	}
 
 	record NewClientRequest(@NotBlank @Size(max = 100) String name, @NotNull Client.Role role) {
@@ -134,6 +137,12 @@ class LedgerController {
 	Ledger.Statement entries(@RequestAttribute Client caller, @PathVariable UUID id,
 			@RequestParam(defaultValue = "" + Long.MAX_VALUE) long before) {
 		return ledger.statement(caller, id, before);
+	}
+
+	/** Can be checked without the ledger. See verify/verify.mjs. */
+	@GetMapping("/transactions/{id}/receipt")
+	Seals.Receipt receipt(@RequestAttribute Client caller, @PathVariable UUID id) {
+		return seals.receipt(caller, id);
 	}
 
 	@GetMapping("/integrity")

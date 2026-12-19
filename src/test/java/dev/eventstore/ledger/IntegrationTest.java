@@ -2,12 +2,18 @@ package dev.eventstore.ledger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.Key;
+import java.security.KeyPairGenerator;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -36,12 +42,31 @@ abstract class IntegrationTest {
 	static final String OPERATOR = "test-operator-key-0123456789";
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
 	static final JdbcClient OWNER_DB;
+	static final Path SEALS;
+	static final Path PUBLIC_KEY;
+	static final Path ANCHORS;
 	private static ConfigurableApplicationContext secondInstance;
 
 	static {
+		try {
+			SEALS = Files.createTempDirectory("seals");
+			PUBLIC_KEY = SEALS.resolve("public.pem");
+			ANCHORS = SEALS.resolve("anchors.log");
+			var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+			writePem(SEALS.resolve("private.pem"), "PRIVATE KEY", keys.getPrivate());
+			writePem(PUBLIC_KEY, "PUBLIC KEY", keys.getPublic());
+		}
+		catch (Exception e) {
+			throw new ExceptionInInitializerError(e);
+		}
 		POSTGRES.start();
 		OWNER_DB = JdbcClient.create(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
 				POSTGRES.getPassword()));
+	}
+
+	private static void writePem(Path file, String type, Key key) throws IOException {
+		String body = Base64.getMimeEncoder().encodeToString(key.getEncoded());
+		Files.writeString(file, "-----BEGIN %s-----\n%s\n-----END %1$s-----\n".formatted(type, body));
 	}
 
 	@DynamicPropertySource
@@ -51,6 +76,9 @@ abstract class IntegrationTest {
 		registry.add("DB_OWNER_USER", POSTGRES::getUsername);
 		registry.add("DB_OWNER_PASSWORD", POSTGRES::getPassword);
 		registry.add("LEDGER_OPERATOR_KEY", () -> OPERATOR);
+		registry.add("LEDGER_SIGNING_KEY_FILE", SEALS.resolve("private.pem")::toString);
+		registry.add("LEDGER_PUBLIC_KEY_FILE", PUBLIC_KEY::toString);
+		registry.add("LEDGER_ANCHOR_FILE", ANCHORS::toString);
 	}
 
 	@LocalServerPort
@@ -86,7 +114,8 @@ abstract class IntegrationTest {
 						"--management.server.port=0",
 						"--DB_URL=" + POSTGRES.getJdbcUrl(), "--DB_APP_PASSWORD=app-password",
 						"--DB_OWNER_USER=" + POSTGRES.getUsername(), "--DB_OWNER_PASSWORD=" + POSTGRES.getPassword(),
-						"--LEDGER_OPERATOR_KEY=" + OPERATOR);
+						"--LEDGER_OPERATOR_KEY=" + OPERATOR, "--LEDGER_SIGNING_KEY_FILE=" + SEALS.resolve("private.pem"),
+						"--LEDGER_PUBLIC_KEY_FILE=" + PUBLIC_KEY, "--LEDGER_ANCHOR_FILE=" + ANCHORS);
 			}
 			return Integer.parseInt(secondInstance.getEnvironment().getProperty("local.server.port"));
 		}
