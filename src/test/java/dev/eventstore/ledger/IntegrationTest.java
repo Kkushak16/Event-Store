@@ -82,6 +82,7 @@ abstract class IntegrationTest {
 		synchronized (IntegrationTest.class) {
 			if (secondInstance == null) {
 				secondInstance = new SpringApplicationBuilder(LedgerApplication.class).run("--server.port=0",
+						"--management.server.port=0",
 						"--DB_URL=" + POSTGRES.getJdbcUrl(), "--DB_APP_PASSWORD=app-password",
 						"--DB_OWNER_USER=" + POSTGRES.getUsername(), "--DB_OWNER_PASSWORD=" + POSTGRES.getPassword(),
 						"--LEDGER_OPERATOR_KEY=" + OPERATOR);

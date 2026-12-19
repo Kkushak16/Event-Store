@@ -1,0 +1,52 @@
+{
+  "uid": "ledger",
+  "title": "Ledger",
+  "refresh": "5s",
+  "time": { "from": "now-5m", "to": "now" },
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1, "title": "Requests per second by status", "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 }, "overrides": [] },
+      "targets": [{ "refId": "A", "legendFormat": "{{status}}",
+        "expr": "sum by (status) (rate(http_server_requests_seconds_count{uri=~\"/v1.*\"}[10s]))" }]
+    },
+    {
+      "id": 2, "title": "Transfer latency inside the API", "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/v1/transfers\"}[10s])))" },
+        { "refId": "B", "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/v1/transfers\"}[10s])))" },
+        { "refId": "C", "legendFormat": "p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/v1/transfers\"}[10s])))" }
+      ]
+    },
+    {
+      "id": 3, "title": "Database connections", "type": "timeseries",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "in use", "expr": "sum(hikaricp_connections_active)" },
+        { "refId": "B", "legendFormat": "requests waiting for one", "expr": "sum(hikaricp_connections_pending)" }
+      ]
+    },
+    {
+      "id": 4, "title": "API memory and CPU", "type": "timeseries",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "CPU {{instance}}", "expr": "process_cpu_usage" },
+        { "refId": "B", "legendFormat": "heap {{instance}}",
+          "expr": "sum by (instance) (jvm_memory_used_bytes{area=\"heap\"}) / sum by (instance) (jvm_memory_max_bytes{area=\"heap\"} > 0)" }
+      ]
+    }
+  ]
+}

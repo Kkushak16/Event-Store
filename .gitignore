@@ -34,3 +34,4 @@ build/
 
 graphify-out/
 .env
+docs/results/confirmed.log
