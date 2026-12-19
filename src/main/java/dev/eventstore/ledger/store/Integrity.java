@@ -12,11 +12,10 @@ import java.util.stream.Collectors;
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.BalanceChange;
 import dev.eventstore.ledger.domain.LedgerEvent;
-import dev.eventstore.ledger.domain.LedgerEvent.AccountOpened;
-import dev.eventstore.ledger.domain.LedgerEvent.AccountStatusChanged;
 import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
 import dev.eventstore.ledger.domain.LedgerEvent.RefundPosted;
 import dev.eventstore.ledger.domain.LedgerEvent.TransactionReversed;
+import dev.eventstore.ledger.domain.Replay;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -68,9 +67,7 @@ public class Integrity {
 				JOIN period_closes p ON e.seq > p.event_seq
 				WHERE (e.effective_at AT TIME ZONE 'UTC')::date <= p.closed_through GROUP BY e.seq""");
 
-		var accounts = new HashMap<UUID, AccountOpened>();
-		var replayed = new HashMap<UUID, BalanceChange>();
-		var statuses = new HashMap<UUID, AccountStatus>();
+		var replay = new Replay();
 		long[] count = { 0 };
 		try (var events = db.sql("""
 				SELECT ev.seq, ev.type, ev.payload::text AS payload, (
@@ -89,23 +86,15 @@ public class Integrity {
 				if (!Objects.equals(expected, row.entries())) {
 					problems.add("Event %d should have entries [%s] but has [%s]".formatted(row.seq(), expected, row.entries()));
 				}
-				if (event instanceof AccountOpened a) {
-					accounts.put(a.accountId(), a);
-					replayed.put(a.accountId(), BalanceChange.NONE);
-				}
-				if (event instanceof AccountStatusChanged s) {
-					statuses.put(s.accountId(), s.status());
-				}
-				event.changes(id -> accounts.get(id).kind())
-					.forEach((id, change) -> replayed.merge(id, change, BalanceChange::plus));
+				replay.apply(event);
 			});
 		}
 
 		var cached = new HashMap<UUID, BalanceChange>();
 		db.sql("SELECT account_id, balance, held, status FROM account_balances").query(rs -> {
 			UUID id = rs.getObject(1, UUID.class);
-			AccountStatus status = statuses.getOrDefault(id, AccountStatus.ACTIVE);
-			if (!status.name().equals(rs.getString(4))) {
+			AccountStatus status = replay.status(id);
+			if (status == null || !status.name().equals(rs.getString(4))) {
 				problems.add("Account %s: events give %s, the cache gives %s".formatted(id, status, rs.getString(4)));
 			}
 			cached.put(id, new BalanceChange(rs.getLong(2), rs.getLong(3)));
@@ -115,10 +104,10 @@ public class Integrity {
 			held.put(rs.getObject(1, UUID.class), rs.getLong(2));
 		});
 
-		compare("the cache", replayed, Function.identity(), cached::get, problems);
-		compare("open holds", replayed, BalanceChange::held, id -> held.getOrDefault(id, 0L), problems);
-		accounts.forEach((id, a) -> {
-			if (a.minBalance() != null && replayed.get(id).available() < a.minBalance()) {
+		compare("the cache", replay.balances(), Function.identity(), cached::get, problems);
+		compare("open holds", replay.balances(), BalanceChange::held, id -> held.getOrDefault(id, 0L), problems);
+		replay.accounts().forEach((id, a) -> {
+			if (!replay.balances().get(id).covers(a.minBalance())) {
 				problems.add("Account " + id + " is below its minimum balance");
 			}
 		});

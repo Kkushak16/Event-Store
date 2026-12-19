@@ -44,6 +44,24 @@ class RandomizedTest extends IntegrationTest {
 		var seen = appDb.sql("SELECT DISTINCT type FROM events WHERE seq > ?").param(firstSeq).query(String.class).list();
 		var all = records(LedgerEvent.class).map(Class::getSimpleName).distinct().toList();
 		assertThat(seen).as("every event type happened, seed %d", seed).containsExactlyInAnyOrderElementsOf(all);
+		forkStillBalances(0);
+		forkStillBalances(new Random(seed).nextInt(300, 10_001));
+	}
+
+	/** Whatever the fee, debits equal credits in the fork: what we own changes by as much as what we owe. */
+	private void forkStillBalances(int feeBps) {
+		var report = post(OPERATOR, "/v1/forks", "{\"from\":\"2000-01-01T00:00:00Z\",\"merchantFeeBps\":" + feeBps + "}").body();
+		assertThat(report.get("accountsChanged").asLong()).as("all differences are listed").isBetween(1L, 100L);
+		long sum = 0;
+		for (var d : report.get("differences")) {
+			boolean owned = List.of("PLATFORM_CASH", "ADJUSTMENTS").contains(d.get("kind").asString());
+			sum += Long.parseLong(d.get("difference").asString()) * (owned ? -1 : 1);
+			if (List.of("WALLET", "MERCHANT").contains(d.get("kind").asString())) {
+				assertThat(Long.parseLong(d.get("forkBalance").asString()))
+					.isGreaterThanOrEqualTo(Long.parseLong(d.get("forkHeld").asString()));
+			}
+		}
+		assertThat(sum).as("fee %d: %s", feeBps, report).isZero();
 	}
 
 	private boolean openHoldsOverdue() {

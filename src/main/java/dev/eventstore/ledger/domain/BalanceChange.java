@@ -8,6 +8,11 @@ public record BalanceChange(long balance, long held) {
 		return new BalanceChange(Math.addExact(balance, other.balance), Math.addExact(held, other.held));
 	}
 
+	/** Null means no minimum. */
+	public boolean covers(Long minBalance) {
+		return minBalance == null || available() >= minBalance;
+	}
+
 	public long available() {
 		return Math.subtractExact(balance, held);
 	}

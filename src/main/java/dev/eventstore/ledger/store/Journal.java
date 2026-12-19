@@ -115,7 +115,7 @@ class Journal {
 				throw rejected("Account is closed");
 			}
 			var after = new BalanceChange(a.balance(), a.held()).plus(change);
-			if (a.minBalance() != null && after.available() < a.minBalance()) {
+			if (!after.covers(a.minBalance())) {
 				throw rejected("Insufficient funds");
 			}
 		});

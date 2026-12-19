@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kkushak16/Event-Store/actions/workflows/ci.yml/badge.svg)](https://github.com/Kkushak16/Event-Store/actions/workflows/ci.yml)
 
-A backend service that moves money between accounts and stays correct under races, retries and concurrent servers. Every change is an immutable event. Every transaction has debits equal to credits. Every balance can be rebuilt from the events, and signed seals reveal changes to history, even by someone who controls the database.
+Event Store is a backend service, written in Java, that moves money between accounts and stays correct under races, retries and concurrent servers. Every change is an immutable event. Every transaction has debits equal to credits. Every balance can be rebuilt from the events, and signed seals reveal changes to history, even by someone who controls the database.
 
 Built with Java 21, Spring Boot, PostgreSQL and plain SQL. **This is a learning project that uses play money only.**
 
@@ -21,6 +21,7 @@ The tests run two API instances against a real PostgreSQL database, and rebuild 
 | A reversal and a refund of the same payment at once | Only one happens |
 | 199 backdated deposits while their accounting day is being closed | None slips in after the close |
 | 1,200 random operations from 8 groups of customers at once, covering every event type | Every rule still holds |
+| All of history replayed with unchanged rules, after each integration test | Exactly the real balances |
 | One client reading or spending another's money | `404`, nothing moves |
 | The database owner edits an entry | The integrity check reports it |
 | The database owner changes a payment in the event, entries and balances, so that everything still adds up | The seal reports it |
@@ -39,8 +40,8 @@ k6 simulates 1,000 users against two API servers in containers. Full numbers and
 
 | Test | Result |
 |---|---|
-| PostgreSQL killed during traffic | 19,627 confirmed payments, 0 lost, 0 duplicated |
-| One API server killed during traffic | 23,774 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic | 20,706 confirmed payments, 0 lost, 0 duplicated |
+| One API server killed during traffic | 34,494 confirmed payments, 0 lost, 0 duplicated |
 | 1,000 users for one minute, all on one laptop | 51,358 requests, no errors, transfer p95 631 ms (target was 200 ms) |
 
 ```bash
@@ -91,11 +92,13 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `POST /v1/periods` | Operator | Close every accounting day up to a date (UTC) |
 | `GET /v1/accounts/{id}/balance` | Owner, operator, auditor | Balance, held and available money |
 | `GET /v1/accounts/{id}/balance?as_of=&known_at=` | Owner, operator, auditor | Balance at a past time, as known at a past time |
+| `GET /v1/accounts/{id}/explain` | Owner, operator, auditor | Why the balance is what it is, step by step |
 | `GET /v1/accounts/{id}/entries` | Owner, operator, auditor | Statement, newest first |
 | `GET /v1/transactions/{id}/receipt` | Owner of an account in it, operator, auditor | Signed proof of a transaction |
+| `POST /v1/forks` | Operator, auditor | Replay history with a different merchant fee |
 | `GET /v1/integrity` | Operator, auditor | Check the whole ledger and all seals |
 
-Every `POST` that changes the ledger needs an `Idempotency-Key` header.
+Every `POST` to the ledger, except `/v1/clients` and `/v1/forks`, needs an `Idempotency-Key` header.
 
 ## Time travel
 
@@ -105,6 +108,30 @@ Each event stores two times: when it happened (`effective_at`) and when the ledg
 - `?as_of=2025-01-31T23:59:59Z&known_at=2025-02-01T00:00:00Z` does not. This is what a report printed on 1 February said.
 
 Closing an accounting day stops any later event from taking effect on it, so closed reports cannot change.
+
+## What if the fee had been different?
+
+A fork replays every event in memory under a different rule, through the same code as live payments, and reports the differences. It only reads, so real balances cannot change.
+
+```bash
+# What if merchants had paid 1.5% instead of 2% since 1 January?
+curl localhost:8081/v1/forks -H "Authorization: Bearer local-operator-key" \
+  -H "Content-Type: application/json" -d '{"from":"2026-01-01T00:00:00Z","merchantFeeBps":150}'
+```
+
+For one payment of ₹500.00, the merchant's line in the report looks like this, in paise:
+
+```json
+{"kind":"MERCHANT","currency":"INR","realBalance":"49000","forkBalance":"49250","difference":"250"}
+```
+
+With a higher fee, a merchant may not have had enough money for a payment it really made. The fork leaves out that payment and everything that depends on it, such as its refund, and lists them as refused.
+
+The result shows what the rules would have produced, not how customers would have behaved. Payments that the ledger refused in reality are not events, so a fork cannot show that a lower fee would have let them through.
+
+## Why is my balance this number?
+
+`GET /v1/accounts/{id}/explain` lists every step behind a balance, 50 at a time. Each step shows the change, the balance after it, the fee, the payment it corrects, and whether it was recorded on a later day than it happened. Add `as_of` and `known_at` to explain a past balance.
 
 ## Tamper evidence
 
@@ -147,7 +174,7 @@ One database transaction does all of this:
 - **The database enforces the rules, not only the code.** The app connects as a role that cannot update or delete history. A deferred trigger rejects unbalanced transactions, and a check constraint stops overdrafts.
 - **Row locks instead of `SERIALIZABLE`.** Transfers that conflict wait their turn, so no retry loop is needed.
 - **Idempotency keys live in PostgreSQL, not Redis.** The key and the money must commit together. With two stores, a crash between them could charge twice.
-- **Live writes and replay share the same code.** `LedgerEvent.changes()` is the only place that decides how an event changes balances and held money.
+- **Live writes and replay share the same code.** `LedgerEvent.changes()` is the only place that decides how an event changes balances and held money. Forks use it too.
 - **Mistakes are corrected, never edited.** Reversals, refunds and adjustments are new transactions, and reversals and refunds link to the original.
 - **Two people for manual corrections.** A database constraint also stops an operator from approving their own request.
 - **A frozen account keeps its promises.** It cannot start payments or holds, but a receiver can still capture a hold placed earlier.
@@ -155,13 +182,14 @@ One database transaction does all of this:
 ## Known limits
 
 - All paid transfers in one currency update the same fee account, so those updates run one at a time. This is the first bottleneck found in the load tests.
-- The integrity check replays every event and recomputes every hash, so it gets slower as the ledger grows.
+- The integrity check and forks replay every event, so they get slower as the ledger grows.
+- A fork can change one rule, the merchant fee.
 - There is one signing key and no way to replace it yet.
-- A time-travel balance adds up every entry of the account, so it gets slower for accounts with a long history.
+- Time travel and explanations add up every entry of the account, so they get slower for accounts with a long history.
 - Time travel covers balances, not held money.
 - A refund does not return the platform fee. A reversal does.
 - There is no rate limiting, TLS or API key revocation yet.
 
 ## Next
 
-Replaying history under different rules, such as a different fee.
+A dashboard, and a public demo that anyone can try to break.

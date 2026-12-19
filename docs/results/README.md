@@ -2,7 +2,7 @@
 
 19 and 20 December 2026. No ledger rule was broken in any run. The speed target was missed at 1,000 users.
 
-Every scenario starts with an empty database. Afterwards, the runner rebuilds all balances from the events, checks that each transaction balances, and checks that each one belongs to exactly one idempotency key. The crash results are from the version with tamper evidence. The speed tables are from an earlier version, before holds and tamper evidence, with one run of each scenario.
+Every scenario starts with an empty database. Afterwards, the runner rebuilds all balances from the events, checks that each transaction balances, and checks that each one belongs to exactly one idempotency key. The crash results are from the current version. The speed tables are from an earlier version, before holds and tamper evidence, with one run of each scenario.
 
 ## Correctness under load
 
@@ -12,8 +12,8 @@ Every scenario starts with an empty database. Afterwards, the runner rebuilds al
 | One payment sent 1,000 times at once | Charged once |
 | 1,000 payments in opposite directions between two wallets | Balances unchanged |
 | 1,000 users pay one merchant at once | Every payment arrived, minus the 2% fee |
-| PostgreSQL killed during traffic, then restarted | 19,627 confirmed payments, 0 lost, 0 duplicated |
-| One of two API servers killed, then restarted | 23,774 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic, then restarted | 20,706 confirmed payments, 0 lost, 0 duplicated |
+| One of two API servers killed, then restarted | 34,494 confirmed payments, 0 lost, 0 duplicated |
 
 In the crash tests, the process gets `SIGKILL` at least 10 seconds into the traffic. Clients retry with the same idempotency key. "Confirmed" means a client received `201`, and every confirmed ID is then looked up in the database. This covers process crashes, not power loss or a damaged disk.
 
@@ -59,6 +59,7 @@ The speed tables above were measured before holds, refunds and accounting period
 | p99 | 8 and 43 ms | 13 and 25 ms |
 
 A typical transfer takes about 1 ms longer. The race scenario was repeated and still gives exact results. When 1,000 users pay one merchant at once, the median wait was 3.9 s, up from 3.0 s, in one run of each.
+
 ## After adding tamper evidence
 
 The same comparison, two runs each, between the version before sealing and the version with it:
@@ -70,6 +71,10 @@ The same comparison, two runs each, between the version before sealing and the v
 | p99 | 20 and 11 ms | 24 and 6 ms |
 
 Sealing has no measurable effect on transfers, because it happens in the background. After one crash test, all 34,332 events were sealed, and the full integrity check of those events took 1.5 seconds.
+
+## Replaying history as a fork
+
+After the API crash test, a fork with unchanged rules replayed all 36,529 events and matched every stored balance. The first call took 2.3 seconds. A second fork, with a 1.5% fee, took 0.2 seconds.
 
 ## A bug these tests found
 

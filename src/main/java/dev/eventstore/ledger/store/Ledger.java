@@ -189,7 +189,7 @@ public class Ledger {
 		return new Statement(entries, entries.size() < PAGE_SIZE ? null : entries.getLast().id());
 	}
 
-	private Account readable(Client caller, UUID id) {
+	Account readable(Client caller, UUID id) {
 		Account a = journal.find(id);
 		if (caller.role() == Client.Role.CLIENT && !caller.id().equals(a.ownerId())) {
 			throw notFound("Account");
