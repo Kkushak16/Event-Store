@@ -4,9 +4,11 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
 
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,7 @@ import dev.eventstore.ledger.domain.AccountKind;
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.BalanceChange;
 import dev.eventstore.ledger.domain.LedgerEvent;
+import dev.eventstore.ledger.domain.LedgerEvent.HoldChanged;
 import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
 import dev.eventstore.ledger.domain.LedgerEvent.RefundPosted;
 import dev.eventstore.ledger.domain.LedgerEvent.TransactionReversed;
@@ -125,6 +128,7 @@ class Journal {
 		if (event instanceof MoneyMoved m) {
 			insertTransaction(m, seq);
 		}
+		tellOwners(seq, accounts.keySet(), event instanceof HoldChanged h ? h.holdId() : null);
 		// System accounts are shared by everyone and have no minimum to check, so they are updated last
 		// to hold their lock briefly. Their events may apply out of order, hence greatest().
 		changes.entrySet()
@@ -136,6 +140,22 @@ class Journal {
 					WHERE account_id = ?""")
 				.params(c.getValue().balance(), c.getValue().held(), seq, c.getKey())
 				.update());
+	}
+
+	/**
+	 * Queues a webhook message for the owners of these accounts, in the same transaction as the event. The
+	 * receiver of a hold is told too, even when only the payer's account changes.
+	 */
+	void tellOwners(long seq, Collection<UUID> accounts, UUID hold) {
+		db.sql("""
+				INSERT INTO webhook_deliveries (webhook_id, event_seq)
+				SELECT DISTINCT w.id, :seq FROM accounts a JOIN webhooks w ON w.client_id = a.owner_id
+				WHERE w.deleted_at IS NULL AND a.id IN (
+				    SELECT unnest(:accounts::uuid[]) UNION ALL SELECT to_account_id FROM holds WHERE id = :hold::uuid)""")
+			.param("seq", seq)
+			.param("accounts", accounts.toArray(UUID[]::new), Types.ARRAY)
+			.param("hold", hold)
+			.update();
 	}
 
 	private void insertTransaction(MoneyMoved event, long seq) {

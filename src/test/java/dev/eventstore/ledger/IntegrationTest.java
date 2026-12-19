@@ -15,6 +15,7 @@ import java.security.KeyPairGenerator;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +42,9 @@ import tools.jackson.databind.json.JsonMapper;
 abstract class IntegrationTest {
 	static final String OPERATOR = "test-operator-key-0123456789";
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
+	/** The races send far more requests than the limit allows. */
+	static final Map<String, String> SWITCHES = Map.of("LEDGER_RATE_LIMIT", "0", "LEDGER_WEBHOOKS_ALLOW_PRIVATE", "true",
+			"LEDGER_DEMO", "true", "LEDGER_DEMO_STAFF", "true");
 	static final JdbcClient OWNER_DB;
 	static final Path SEALS;
 	static final Path PUBLIC_KEY;
@@ -76,6 +80,7 @@ abstract class IntegrationTest {
 		registry.add("DB_OWNER_USER", POSTGRES::getUsername);
 		registry.add("DB_OWNER_PASSWORD", POSTGRES::getPassword);
 		registry.add("LEDGER_OPERATOR_KEY", () -> OPERATOR);
+		SWITCHES.forEach((name, value) -> registry.add(name, () -> value));
 		registry.add("LEDGER_SIGNING_KEY_FILE", SEALS.resolve("private.pem")::toString);
 		registry.add("LEDGER_PUBLIC_KEY_FILE", PUBLIC_KEY::toString);
 		registry.add("LEDGER_ANCHOR_FILE", ANCHORS::toString);
@@ -108,7 +113,7 @@ abstract class IntegrationTest {
 	}
 
 	/** Even numbers go to the first instance, odd numbers to the second. */
-	private int port(int instance) {
+	int port(int instance) {
 		if (instance % 2 == 0) {
 			return firstPort;
 		}
@@ -119,7 +124,8 @@ abstract class IntegrationTest {
 						"--DB_URL=" + POSTGRES.getJdbcUrl(), "--DB_APP_PASSWORD=app-password",
 						"--DB_OWNER_USER=" + POSTGRES.getUsername(), "--DB_OWNER_PASSWORD=" + POSTGRES.getPassword(),
 						"--LEDGER_OPERATOR_KEY=" + OPERATOR, "--LEDGER_SIGNING_KEY_FILE=" + SEALS.resolve("private.pem"),
-						"--LEDGER_PUBLIC_KEY_FILE=" + PUBLIC_KEY, "--LEDGER_ANCHOR_FILE=" + ANCHORS);
+						"--LEDGER_PUBLIC_KEY_FILE=" + PUBLIC_KEY, "--LEDGER_ANCHOR_FILE=" + ANCHORS,
+						"--LEDGER_RATE_LIMIT=0", "--LEDGER_WEBHOOKS_ALLOW_PRIVATE=true", "--LEDGER_DEMO=true", "--LEDGER_DEMO_STAFF=true");
 			}
 			return Integer.parseInt(secondInstance.getEnvironment().getProperty("local.server.port"));
 		}
@@ -152,6 +158,28 @@ abstract class IntegrationTest {
 
 	Response get(String apiKey, String path) {
 		return send(0, apiKey, path, HttpRequest.newBuilder());
+	}
+
+	Response delete(String apiKey, String path) {
+		return send(0, apiKey, path, HttpRequest.newBuilder().DELETE());
+	}
+
+	String getText(String apiKey, String path) throws Exception {
+		var request = HttpRequest.newBuilder(URI.create("http://localhost:" + firstPort + path))
+			.header("Authorization", "Bearer " + apiKey)
+			.build();
+		return http.send(request, HttpResponse.BodyHandlers.ofString()).body();
+	}
+
+	interface Condition {
+		boolean holds() throws Exception;
+	}
+
+	static void waitUntil(Condition condition) throws Exception {
+		for (int i = 0; i < 150 && !condition.holds(); i++) {
+			Thread.sleep(100);
+		}
+		assertThat(condition.holds()).isTrue();
 	}
 
 	Response post(int instance, String apiKey, String idempotencyKey, String path, String body) {

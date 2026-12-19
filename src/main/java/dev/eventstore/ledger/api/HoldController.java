@@ -9,6 +9,7 @@ import static org.springframework.http.HttpStatus.CREATED;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import dev.eventstore.ledger.store.Client;
@@ -31,7 +32,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/v1/holds")
+@RequestMapping("/v1")
 class HoldController {
 	private static final long WEEK = 7 * 24 * 3600;
 	private static final long MONTH = 30 * 24 * 3600;
@@ -49,7 +50,7 @@ class HoldController {
 	record CaptureRequest(@Pattern(regexp = AMOUNT) String amount) {
 	}
 
-	@PostMapping(produces = APPLICATION_JSON_VALUE)
+	@PostMapping(path = "/holds", produces = APPLICATION_JSON_VALUE)
 	@ResponseStatus(CREATED)
 	String place(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
 			@Valid @RequestBody HoldRequest body) {
@@ -60,7 +61,7 @@ class HoldController {
 	}
 
 	/** Without a body, captures the full amount. */
-	@PostMapping(path = "/{id}/capture", produces = APPLICATION_JSON_VALUE)
+	@PostMapping(path = "/holds/{id}/capture", produces = APPLICATION_JSON_VALUE)
 	@ResponseStatus(CREATED)
 	String capture(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
 			@PathVariable UUID id, @Valid @RequestBody(required = false) CaptureRequest body) {
@@ -69,7 +70,7 @@ class HoldController {
 				body == null || body.amount() == null ? null : Long.valueOf(body.amount()));
 	}
 
-	@PostMapping(path = "/{id}/void", produces = APPLICATION_JSON_VALUE)
+	@PostMapping(path = "/holds/{id}/void", produces = APPLICATION_JSON_VALUE)
 	@ResponseStatus(CREATED)
 	String cancel(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
 			@PathVariable UUID id) {
@@ -77,7 +78,12 @@ class HoldController {
 		return holds.cancel(caller, key, id);
 	}
 
-	@GetMapping("/{id}")
+	@GetMapping("/accounts/{id}/holds")
+	List<Holds.HoldView> holds(@RequestAttribute Client caller, @PathVariable UUID id) {
+		return holds.forAccount(caller, id);
+	}
+
+	@GetMapping("/holds/{id}")
 	Holds.HoldView hold(@RequestAttribute Client caller, @PathVariable UUID id) {
 		return holds.hold(caller, id);
 	}

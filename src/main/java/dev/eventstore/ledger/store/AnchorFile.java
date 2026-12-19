@@ -39,6 +39,20 @@ class AnchorFile {
 		}
 	}
 
+	// shortcut: scans the file, use a separate file per day when it gets large.
+	Optional<SealBatch> find(long number) {
+		if (!Files.exists(file)) {
+			return Optional.empty();
+		}
+		String start = "{\"number\":" + number + ",";
+		try (var lines = Files.lines(file, StandardCharsets.US_ASCII)) {
+			return lines.filter(l -> l.startsWith(start) && l.endsWith("}")).findFirst().map(l -> json.readValue(l, SealBatch.class));
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
 	Optional<SealBatch> last() {
 		if (!Files.exists(file)) {
 			return Optional.empty();

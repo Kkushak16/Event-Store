@@ -10,20 +10,23 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import dev.eventstore.ledger.domain.AccountKind;
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.store.Client;
-import dev.eventstore.ledger.store.Clients;
 import dev.eventstore.ledger.store.Integrity;
 import dev.eventstore.ledger.store.Ledger;
+import dev.eventstore.ledger.store.Reports;
 import dev.eventstore.ledger.store.Seals;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,18 +47,17 @@ class LedgerController {
 	static final String AMOUNT = "[1-9][0-9]{0,13}";
 
 	private final Ledger ledger;
-	private final Clients clients;
 	private final Integrity integrity;
 	private final Seals seals;
+	private final Reports reports;
+	private final HeavyWork heavy;
 
-	LedgerController(Ledger ledger, Clients clients, Integrity integrity, Seals seals) {
+	LedgerController(Ledger ledger, Integrity integrity, Seals seals, Reports reports, HeavyWork heavy) {
 		this.ledger = ledger;
-		this.clients = clients;
 		this.integrity = integrity;
 		this.seals = seals;
-	}
-
-	record NewClientRequest(@NotBlank @Size(max = 100) String name, @NotNull Client.Role role) {
+		this.reports = reports;
+		this.heavy = heavy;
 	}
 
 	record OpenAccountRequest(@NotNull AccountKind kind, @NotNull String currency) {
@@ -72,12 +74,10 @@ class LedgerController {
 			@NotNull @Pattern(regexp = AMOUNT) String amount) {
 	}
 
-	/** No idempotency key here: saving the response would store the secret API key. */
-	@PostMapping("/clients")
-	@ResponseStatus(CREATED)
-	Clients.NewClient createClient(@RequestAttribute Client caller, @Valid @RequestBody NewClientRequest body) {
-		require(caller, OPERATOR);
-		return clients.create(body.name(), body.role());
+	/** The caller's accounts. Staff get the 100 accounts that changed last. */
+	@GetMapping("/accounts")
+	List<Ledger.AccountView> accounts(@RequestAttribute Client caller) {
+		return ledger.accounts(caller);
 	}
 
 	@PostMapping(path = "/accounts", produces = APPLICATION_JSON_VALUE)
@@ -139,6 +139,18 @@ class LedgerController {
 		return ledger.statement(caller, id, before);
 	}
 
+	@GetMapping(path = "/accounts/{id}/statement.csv", produces = "text/csv")
+	ResponseEntity<String> csv(@RequestAttribute Client caller, @PathVariable UUID id) {
+		return ResponseEntity.ok()
+			.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"statement-" + id + ".csv\"")
+			.body(ledger.csv(caller, id));
+	}
+
+	@GetMapping("/transactions/{id}")
+	Ledger.TransactionDetails transaction(@RequestAttribute Client caller, @PathVariable UUID id) {
+		return ledger.transaction(caller, id);
+	}
+
 	/** Can be checked without the ledger. See verify/verify.mjs. */
 	@GetMapping("/transactions/{id}/receipt")
 	Seals.Receipt receipt(@RequestAttribute Client caller, @PathVariable UUID id) {
@@ -148,7 +160,13 @@ class LedgerController {
 	@GetMapping("/integrity")
 	Integrity.Report integrity(@RequestAttribute Client caller) {
 		require(caller, OPERATOR, AUDITOR);
-		return integrity.check();
+		return heavy.run(integrity::check);
+	}
+
+	@GetMapping("/reports/trial-balance")
+	List<Reports.TrialBalanceLine> trialBalance(@RequestAttribute Client caller) {
+		require(caller, OPERATOR, AUDITOR);
+		return heavy.run(reports::trialBalance);
 	}
 
 	static void require(Client caller, Client.Role... allowed) {

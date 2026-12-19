@@ -28,8 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 class QuestionController {
 	private final Forks forks;
 	private final Explanations explanations;
+	private final HeavyWork heavy;
 
-	QuestionController(Forks forks, Explanations explanations) {
+	QuestionController(Forks forks, Explanations explanations, HeavyWork heavy) {
+		this.heavy = heavy;
 		this.forks = forks;
 		this.explanations = explanations;
 	}
@@ -42,7 +44,7 @@ class QuestionController {
 	@PostMapping("/forks")
 	Forks.ForkReport fork(@RequestAttribute Client caller, @Valid @RequestBody ForkRequest body) {
 		require(caller, OPERATOR, AUDITOR);
-		return forks.fork(body.from(), body.merchantFeeBps());
+		return heavy.run(() -> forks.fork(body.from(), body.merchantFeeBps()));
 	}
 
 	@GetMapping("/accounts/{id}/explain")

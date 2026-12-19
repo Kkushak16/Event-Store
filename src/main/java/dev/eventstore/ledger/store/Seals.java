@@ -155,6 +155,15 @@ public class Seals {
 				batches("WHERE number = ?", place.batch()).getFirst());
 	}
 
+	public String publicKey() {
+		return key.publicPem();
+	}
+
+	/** From the file outside the database, for anyone who checks a receipt. Null means the newest one. */
+	public SealBatch published(Long number) {
+		return (number == null ? anchors.last() : anchors.find(number)).orElseThrow(() -> notFound("Published seal"));
+	}
+
 	/** Read this before the first query of a check. Every batch in it is then visible in the database. */
 	List<SealBatch> published() {
 		return anchors.read();

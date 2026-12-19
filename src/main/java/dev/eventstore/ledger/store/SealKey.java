@@ -22,17 +22,23 @@ import org.springframework.util.Assert;
 class SealKey {
 	private final PrivateKey privateKey;
 	private final PublicKey publicKey;
+	private final String publicPem;
 
 	SealKey(@Value("${ledger.signing-key-file}") Path privateFile, @Value("${ledger.public-key-file}") Path publicFile)
 			throws GeneralSecurityException, IOException {
 		var keys = KeyFactory.getInstance("Ed25519");
 		privateKey = keys.generatePrivate(new PKCS8EncodedKeySpec(pem(privateFile)));
+		publicPem = Files.readString(publicFile);
 		publicKey = keys.generatePublic(new X509EncodedKeySpec(pem(publicFile)));
 		Assert.isTrue(verify("test", sign("test")), "The signing key and the public key do not belong together");
 	}
 
 	private static byte[] pem(Path file) throws IOException {
 		return Base64.getMimeDecoder().decode(Files.readString(file).replaceAll("-----[^-]+-----", ""));
+	}
+
+	String publicPem() {
+		return publicPem;
 	}
 
 	String sign(String text) {

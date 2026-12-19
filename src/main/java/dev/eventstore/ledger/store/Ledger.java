@@ -4,12 +4,14 @@ import static dev.eventstore.ledger.store.Journal.notFound;
 import static dev.eventstore.ledger.store.Journal.rejected;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import dev.eventstore.ledger.domain.AccountKind;
 import dev.eventstore.ledger.domain.AccountStatus;
@@ -62,6 +64,17 @@ public class Ledger {
 	public record Statement(List<EntryView> entries, Long nextBefore) {
 	}
 
+	/** Corrects is the transaction that this one reverses or refunds. */
+	public record TransactionDetails(UUID transactionId, String type, OffsetDateTime effectiveAt,
+			OffsetDateTime recordedAt, UUID corrects, List<EntryLine> entries) {
+	}
+
+	public record EntryLine(UUID accountId, AccountKind kind, String currency, Direction direction, String amount) {
+	}
+
+	private record Head(String type, OffsetDateTime effectiveAt, OffsetDateTime recordedAt, UUID corrects) {
+	}
+
 	private record Total(Direction direction, long amount) {
 	}
 
@@ -99,7 +112,8 @@ public class Ledger {
 					throw rejected("Account must be empty and have no open holds");
 				}
 			}
-			journal.append(caller, new AccountStatusChanged(id, status), null);
+			long seq = journal.append(caller, new AccountStatusChanged(id, status), null);
+			journal.tellOwners(seq, List.of(id), null);
 			db.sql("UPDATE account_balances SET status = ? WHERE account_id = ?").params(status.name(), id).update();
 			return AccountView.of(journal.find(id));
 		});
@@ -187,6 +201,64 @@ public class Ledger {
 				WHERE e.account_id = ? AND e.id < ?
 				ORDER BY e.id DESC LIMIT ?""").params(id, before, PAGE_SIZE).query(EntryView.class).list();
 		return new Statement(entries, entries.size() < PAGE_SIZE ? null : entries.getLast().id());
+	}
+
+	/** The caller's accounts. Staff get the 100 accounts that changed last, system accounts included. */
+	@Transactional(readOnly = true)
+	public List<AccountView> accounts(Client caller) {
+		return db.sql("""
+				SELECT a.id, a.kind, a.currency, b.status, a.owner_id, b.balance, b.held, b.min_balance
+				FROM accounts a JOIN account_balances b ON b.account_id = a.id
+				WHERE ? OR a.owner_id = ? ORDER BY b.last_event_seq DESC LIMIT 100""")
+			.params(caller.role() != Client.Role.CLIENT, caller.id())
+			.query(Account.class)
+			.list()
+			.stream()
+			.map(AccountView::of)
+			.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public TransactionDetails transaction(Client caller, UUID id) {
+		Head head = db.sql("""
+				SELECT ev.type, ev.effective_at, ev.recorded_at, coalesce(t.reverses_id, t.refunds_id) AS corrects
+				FROM transactions t JOIN events ev ON ev.seq = t.event_seq
+				WHERE t.id = ? AND (? OR EXISTS (
+				    SELECT FROM entries e JOIN accounts a ON a.id = e.account_id
+				    WHERE e.transaction_id = t.id AND a.owner_id = ?))""")
+			.params(id, caller.role() != Client.Role.CLIENT, caller.id())
+			.query(Head.class)
+			.optional()
+			.orElseThrow(() -> notFound("Transaction"));
+		var lines = db.sql("""
+				SELECT e.account_id, a.kind, e.currency, e.direction, e.amount::text AS amount
+				FROM entries e JOIN accounts a ON a.id = e.account_id WHERE e.transaction_id = ? ORDER BY e.id""")
+			.param(id)
+			.query(EntryLine.class)
+			.list();
+		return new TransactionDetails(id, head.type(), head.effectiveAt(), head.recordedAt(), head.corrects(), lines);
+	}
+
+	/** The newest 10,000 entries for a spreadsheet, with amounts in whole units. */
+	@Transactional(readOnly = true)
+	public String csv(Client caller, UUID id) {
+		Account a = readable(caller, id);
+		int decimals = db.sql("SELECT exponent FROM currencies WHERE code = ?").param(a.currency()).query(Integer.class).single();
+		return "effective_at,recorded_at,type,transaction_id,currency,change\n" + db.sql("""
+				SELECT e.id, e.transaction_id, ev.type, e.direction, e.amount::text AS amount,
+				       ev.effective_at, ev.recorded_at
+				FROM entries e
+				JOIN transactions t ON t.id = e.transaction_id
+				JOIN events ev ON ev.seq = t.event_seq
+				WHERE e.account_id = ? ORDER BY e.id DESC LIMIT 10000""")
+			.param(id)
+			.query(EntryView.class)
+			.stream()
+			.map(e -> String.join(",", e.effectiveAt().toString(), e.recordedAt().toString(), e.type(),
+					e.transactionId().toString(), a.currency(),
+					BigDecimal.valueOf(a.kind().change(e.direction(), Long.parseLong(e.amount())), decimals).toPlainString())
+					+ "\n")
+			.collect(Collectors.joining());
 	}
 
 	Account readable(Client caller, UUID id) {

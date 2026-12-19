@@ -153,6 +153,19 @@ public class Holds {
 		return hold.view();
 	}
 
+	/** Open holds first, then the others. */
+	@Transactional(readOnly = true)
+	public List<HoldView> forAccount(Client caller, UUID account) {
+		ledger.readable(caller, account);
+		return db.sql(HOLD + "WHERE ? IN (from_account_id, to_account_id) ORDER BY status = 'PLACED' DESC, expires_at DESC LIMIT 50")
+			.param(account)
+			.query(Hold.class)
+			.list()
+			.stream()
+			.map(Hold::view)
+			.toList();
+	}
+
 	private Hold find(UUID id) {
 		return db.sql(HOLD + "WHERE id = ?").param(id).query(Hold.class).optional().orElseThrow(() -> notFound("Hold"));
 	}
