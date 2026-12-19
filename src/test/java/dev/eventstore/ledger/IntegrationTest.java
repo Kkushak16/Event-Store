@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -156,6 +157,21 @@ abstract class IntegrationTest {
 
 	long balance(String apiKey, String accountId) {
 		return Long.parseLong(get(apiKey, "/v1/accounts/" + accountId + "/balance").text("balance"));
+	}
+
+	Response setStatus(String accountId, String status) {
+		return post(OPERATOR, "/v1/accounts/" + accountId + "/status", "{\"status\":\"" + status + "\"}");
+	}
+
+	Response closePeriod(LocalDate day) {
+		return post(OPERATOR, "/v1/periods", "{\"closedThrough\":\"" + day + "\"}");
+	}
+
+	/** Tests share one database, so closed days start far in the past and only move forward. */
+	LocalDate nextOpenDay() {
+		return appDb.sql("SELECT coalesce(max(closed_through) + 1, '2000-01-01') FROM period_closes")
+			.query(LocalDate.class)
+			.single();
 	}
 
 	interface Call {

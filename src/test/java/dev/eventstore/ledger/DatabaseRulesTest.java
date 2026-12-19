@@ -109,7 +109,8 @@ class DatabaseRulesTest extends IntegrationTest {
 	@ValueSource(strings = { "UPDATE events SET payload = '{}'", "DELETE FROM events", "TRUNCATE events CASCADE",
 			"UPDATE entries SET amount = 1", "DELETE FROM entries", "TRUNCATE entries",
 			"UPDATE transactions SET id = id", "DELETE FROM transactions", "DELETE FROM idempotency_keys",
-			"UPDATE account_balances SET min_balance = NULL",
+			"UPDATE account_balances SET min_balance = NULL", "DELETE FROM period_closes",
+			"UPDATE adjustments SET amount = 1", "UPDATE holds SET amount = 1",
 			"INSERT INTO events (type, payload, recorded_at) VALUES ('Backdated', '{}', '2000-01-01')" })
 	void appCannotRewriteHistory(String sql) {
 		assertThatThrownBy(() -> appDb.sql(sql).update()).hasStackTraceContaining("permission denied");

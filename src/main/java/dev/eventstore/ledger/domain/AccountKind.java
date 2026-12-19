@@ -12,7 +12,9 @@ public enum AccountKind {
 	/** Asset: money the platform holds. */
 	PLATFORM_CASH(DEBIT),
 	/** Revenue: fees we earned. */
-	FEE_REVENUE(CREDIT);
+	FEE_REVENUE(CREDIT),
+	/** Expense: the cost of manual corrections. */
+	ADJUSTMENTS(DEBIT);
 
 	private final Direction normalSide;
 

@@ -48,6 +48,17 @@ Fee and cash accounts have no minimum balance, so nothing needs to be checked wh
 
 This compares one run of each. Results vary between runs, so treat it as a clear direction and not an exact gain. The next step would be splitting the fee account into several rows.
 
+## After adding holds and corrections
+
+The tables above were measured before holds, refunds and accounting periods existed, and the crash tests have not been repeated since. This compares both versions at 500 requests per second for 25 seconds, two runs each, in turn, without the monitoring containers. Times are for transfers.
+
+| | Before, runs 1 and 2 | After, runs 1 and 2 |
+|---|---|---|
+| p50 | 4 and 5 ms | 5 and 6 ms |
+| p95 | 6 and 13 ms | 8 and 10 ms |
+| p99 | 8 and 43 ms | 13 and 25 ms |
+
+A typical transfer takes about 1 ms longer. The race scenario was repeated and still gives exact results. When 1,000 users pay one merchant at once, the median wait was 3.9 s, up from 3.0 s, in one run of each.
 ## Limits of these tests
 
 - The load generator, two API servers, PostgreSQL and monitoring shared one laptop: Intel i7-13620H, 16 GB RAM, Windows 11 and Docker Desktop. They competed for the same CPU.

@@ -1,0 +1,212 @@
+package dev.eventstore.ledger.store;
+
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
+
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import dev.eventstore.ledger.domain.AccountKind;
+import dev.eventstore.ledger.domain.AccountStatus;
+import dev.eventstore.ledger.domain.BalanceChange;
+import dev.eventstore.ledger.domain.LedgerEvent;
+import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
+import dev.eventstore.ledger.domain.LedgerEvent.RefundPosted;
+import dev.eventstore.ledger.domain.LedgerEvent.TransactionReversed;
+import dev.eventstore.ledger.domain.Posting;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The only code that writes events, entries and balances. Every write is one database transaction,
+ * so a crash leaves all of it or none of it. Callers lock accounts, check their own rules, then record.
+ */
+@Component
+@Transactional(propagation = Propagation.MANDATORY)
+class Journal {
+	private static final String ACCOUNT = """
+			SELECT a.id, a.kind, a.currency, b.status, a.owner_id, b.balance, b.held, b.min_balance
+			FROM accounts a JOIN account_balances b ON b.account_id = a.id
+			""";
+
+	private final JdbcClient db;
+	private final JsonMapper json;
+
+	Journal(JdbcClient db, JsonMapper json) {
+		this.db = db;
+		this.json = json;
+	}
+
+	record Account(UUID id, AccountKind kind, String currency, AccountStatus status, UUID ownerId, long balance,
+			long held, Long minBalance) {
+
+		void requireActive() {
+			if (status != AccountStatus.ACTIVE) {
+				throw rejected("Account is " + status.name().toLowerCase());
+			}
+		}
+	}
+
+	/**
+	 * Runs the work at most once per key. A concurrent duplicate blocks on the primary key until the
+	 * first request commits. A rejected request rolls the key back too, so a retry is checked again.
+	 */
+	String once(Client caller, String key, List<?> request, Supplier<?> work) {
+		byte[] hash = Hash.sha256(json.writeValueAsString(request));
+		int inserted = db.sql("""
+				INSERT INTO idempotency_keys (client_id, key, request_hash) VALUES (?, ?, ?)
+				ON CONFLICT DO NOTHING""").params(caller.id(), key, hash).update();
+		if (inserted == 0) {
+			var saved = db.sql("SELECT request_hash, response FROM idempotency_keys WHERE client_id = ? AND key = ?")
+				.params(caller.id(), key)
+				.query((rs, n) -> Map.entry(rs.getBytes(1), rs.getString(2)))
+				.single();
+			if (!Arrays.equals(saved.getKey(), hash)) {
+				throw rejected("Idempotency-Key was already used for a different request");
+			}
+			return saved.getValue();
+		}
+		String response = json.writeValueAsString(work.get());
+		db.sql("UPDATE idempotency_keys SET response = ? WHERE client_id = ? AND key = ?")
+			.params(response, caller.id(), key)
+			.update();
+		return response;
+	}
+
+	/**
+	 * Locks customer accounts in ID order, which prevents deadlocks. After a wait, PostgreSQL returns the
+	 * latest values of the locked table only, so everything that can change must be in account_balances.
+	 */
+	Map<UUID, Account> lock(UUID... ids) {
+		return db.sql(ACCOUNT + "WHERE a.id IN (:ids) AND b.min_balance IS NOT NULL ORDER BY a.id FOR UPDATE OF b")
+			.param("ids", List.of(ids))
+			.query(Account.class)
+			.list()
+			.stream()
+			.collect(Collectors.toMap(Account::id, Function.identity()));
+	}
+
+	/** Saves the event and everything derived from it. The customer accounts must already be locked. */
+	TransactionView post(Client caller, MoneyMoved event, Map<UUID, Account> accounts, Instant effectiveAt) {
+		record(caller, event, accounts, effectiveAt);
+		return new TransactionView(event.transactionId(), event.getClass().getSimpleName(), event.currency(),
+				Long.toString(event.amount()), Long.toString(event.fee()));
+	}
+
+	void record(Client caller, LedgerEvent event, Map<UUID, Account> accounts, Instant effectiveAt) {
+		var changes = event.changes(id -> accounts.computeIfAbsent(id, this::find).kind());
+		changes.forEach((id, change) -> {
+			Account a = accounts.get(id);
+			if (a.status() == AccountStatus.CLOSED) {
+				throw rejected("Account is closed");
+			}
+			var after = new BalanceChange(a.balance(), a.held()).plus(change);
+			if (a.minBalance() != null && after.available() < a.minBalance()) {
+				throw rejected("Insufficient funds");
+			}
+		});
+		// The event gets its number while customer accounts are locked, so event order matches balance
+		// order for them.
+		long seq = append(caller, event, effectiveAt);
+		if (event instanceof MoneyMoved m) {
+			insertTransaction(m, seq);
+		}
+		// System accounts are shared by everyone and have no minimum to check, so they are updated last
+		// to hold their lock briefly. Their events may apply out of order, hence greatest().
+		changes.entrySet()
+			.stream()
+			.sorted(Comparator.comparing(c -> !accounts.get(c.getKey()).kind().isCustomer()))
+			.forEach(c -> db.sql("""
+					UPDATE account_balances
+					SET balance = balance + ?, held = held + ?, last_event_seq = greatest(last_event_seq, ?)
+					WHERE account_id = ?""")
+				.params(c.getValue().balance(), c.getValue().held(), seq, c.getKey())
+				.update());
+	}
+
+	private void insertTransaction(MoneyMoved event, long seq) {
+		db.sql("INSERT INTO transactions (id, event_seq, reverses_id, refunds_id) VALUES (?, ?, ?::uuid, ?::uuid)")
+			.params(Arrays.asList(event.transactionId(), seq,
+					event instanceof TransactionReversed r ? r.originalId() : null,
+					event instanceof RefundPosted r ? r.originalId() : null))
+			.update();
+		for (Posting p : event.postings()) {
+			db.sql("""
+					INSERT INTO entries (transaction_id, account_id, currency, direction, amount)
+					VALUES (?, ?, ?, ?, ?)""")
+				.params(event.transactionId(), p.accountId(), event.currency(), p.direction().name(), p.amount())
+				.update();
+		}
+	}
+
+	/** A null caller means the system itself. A null effective time means now. */
+	long append(Client caller, LedgerEvent event, Instant effectiveAt) {
+		try {
+			return db.sql("""
+					INSERT INTO events (type, payload, actor_id, effective_at)
+					VALUES (?, ?::jsonb, ?::uuid, coalesce(?::timestamptz, now())) RETURNING seq""")
+				.params(Arrays.asList(event.getClass().getSimpleName(), json.writeValueAsString(event),
+						caller == null ? null : caller.id(),
+						effectiveAt == null ? null : effectiveAt.atOffset(ZoneOffset.UTC)))
+				.query(Long.class)
+				.single();
+		}
+		catch (DataAccessException e) {
+			// Raised by the check_effective_time trigger.
+			String state = e.getMostSpecificCause() instanceof SQLException sql ? sql.getSQLState() : null;
+			if ("LG001".equals(state)) {
+				throw rejected("Effective time is in the future");
+			}
+			if ("LG002".equals(state)) {
+				throw rejected("Accounting period is closed");
+			}
+			throw e;
+		}
+	}
+
+	Account find(UUID id) {
+		return db.sql(ACCOUNT + "WHERE a.id = ?")
+			.param(id)
+			.query(Account.class)
+			.optional()
+			.orElseThrow(() -> notFound("Account"));
+	}
+
+	Account customerAccount(UUID id) {
+		Account a = find(id);
+		if (!a.kind().isCustomer()) {
+			throw notFound("Account");
+		}
+		return a;
+	}
+
+	UUID systemAccount(AccountKind kind, String currency) {
+		return db.sql("SELECT id FROM accounts WHERE kind = ? AND currency = ? AND owner_id IS NULL")
+			.params(kind.name(), currency)
+			.query(UUID.class)
+			.single();
+	}
+
+	/** Also used for other people's data, so a caller cannot find out which IDs exist. */
+	static ResponseStatusException notFound(String what) {
+		return new ResponseStatusException(NOT_FOUND, what + " not found");
+	}
+
+	static ResponseStatusException rejected(String reason) {
+		return new ResponseStatusException(UNPROCESSABLE_CONTENT, reason);
+	}
+}

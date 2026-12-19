@@ -16,6 +16,11 @@ The tests run two API instances against a real PostgreSQL database, and rebuild 
 | The same payment sent 1,000 times at once | Money moves once; every caller gets the same answer |
 | 500 transfers in opposite directions at once | No deadlocks, totals unchanged |
 | Unbalanced, edited, deleted or backdated rows written directly to the database | PostgreSQL rejects them |
+| 200 simultaneous captures and voids of one hold | Exactly one wins |
+| 100 simultaneous refunds of a tenth of a payment each | Exactly 10 succeed |
+| A reversal and a refund of the same payment at once | Only one happens |
+| 199 backdated deposits while their accounting day is being closed | None slips in after the close |
+| 1,200 random operations from 8 groups of customers at once, covering every event type | Every rule still holds |
 | One client reading or spending another's money | `404`, nothing moves |
 | The database owner edits an entry | The integrity check reports it |
 
@@ -70,9 +75,32 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `POST /v1/accounts` | Client | Open a wallet or merchant account |
 | `POST /v1/deposits` | Operator | Add play money |
 | `POST /v1/transfers` | Client | Move money; merchants pay a 2% fee |
-| `GET /v1/accounts/{id}/balance` | Owner, operator, auditor | Current balance |
+| `POST /v1/holds` | Client | Reserve money for a receiver, for 7 days by default |
+| `POST /v1/holds/{id}/capture` | Receiver | Take all or part of the money; the rest is released |
+| `POST /v1/holds/{id}/void` | Receiver, operator | Release the money |
+| `GET /v1/holds/{id}` | Payer, receiver, operator, auditor | Status of a hold |
+| `POST /v1/transactions/{id}/refunds` | Receiver, operator | Give back all or part of a payment |
+| `POST /v1/transactions/{id}/reversal` | Operator | Undo a whole deposit or payment, including the fee |
+| `POST /v1/adjustments` | Operator | Ask for a manual correction |
+| `GET /v1/adjustments` | Operator, auditor | Corrections waiting for a decision |
+| `POST /v1/adjustments/{id}/approve` or `/reject` | A different operator | Decide on it |
+| `POST /v1/accounts/{id}/status` | Operator | Freeze, unfreeze or close an account |
+| `POST /v1/periods` | Operator | Close every accounting day up to a date (UTC) |
+| `GET /v1/accounts/{id}/balance` | Owner, operator, auditor | Balance, held and available money |
+| `GET /v1/accounts/{id}/balance?as_of=&known_at=` | Owner, operator, auditor | Balance at a past time, as known at a past time |
 | `GET /v1/accounts/{id}/entries` | Owner, operator, auditor | Statement, newest first |
 | `GET /v1/integrity` | Operator, auditor | Check the whole ledger |
+
+Every `POST` that changes the ledger needs an `Idempotency-Key` header.
+
+## Time travel
+
+Each event stores two times: when it happened (`effective_at`) and when the ledger recorded it (`recorded_at`). Suppose a deposit from 10 January is recorded on 3 February:
+
+- `?as_of=2025-01-31T23:59:59Z` includes it. This is the correct January balance.
+- `?as_of=2025-01-31T23:59:59Z&known_at=2025-02-01T00:00:00Z` does not. This is what a report printed on 1 February said.
+
+Closing an accounting day stops any later event from taking effect on it, so closed reports cannot change.
 
 ## How a transfer works
 
@@ -89,15 +117,21 @@ One database transaction does all of this:
 - **The database enforces the rules, not only the code.** The app connects as a role that cannot update or delete history. A deferred trigger rejects unbalanced transactions, and a check constraint stops overdrafts.
 - **Row locks instead of `SERIALIZABLE`.** Transfers that conflict wait their turn, so no retry loop is needed.
 - **Idempotency keys live in PostgreSQL, not Redis.** The key and the money must commit together. With two stores, a crash between them could charge twice.
-- **Live writes and replay share the same code.** `LedgerEvent.postings()` is the only place that decides which accounts are debited and credited.
+- **Live writes and replay share the same code.** `LedgerEvent.changes()` is the only place that decides how an event changes balances and held money.
+- **Mistakes are corrected, never edited.** Reversals, refunds and adjustments are new transactions, and reversals and refunds link to the original.
+- **Two people for manual corrections.** A database constraint also stops an operator from approving their own request.
+- **A frozen account keeps its promises.** It cannot start payments or holds, but a receiver can still capture a hold placed earlier.
 
 ## Known limits
 
 - All paid transfers in one currency update the same fee account, so those updates run one at a time. This is the first bottleneck found in the load tests.
 - The integrity check replays every event, so it gets slower as the ledger grows.
 - Someone with full database access could change events, entries and balances consistently. Detecting that needs signed hashes stored elsewhere, which is planned.
+- A time-travel balance adds up every entry of the account, so it gets slower for accounts with a long history.
+- Time travel covers balances, not held money.
+- A refund does not return the platform fee. A reversal does.
 - There is no rate limiting, TLS or API key revocation yet.
 
 ## Next
 
-Holds, refunds and time-travel queries, then tamper evidence, then replaying history under different rules.
+Tamper evidence, then replaying history under different rules.

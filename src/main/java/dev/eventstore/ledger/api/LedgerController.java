@@ -8,10 +8,12 @@ import static org.springframework.http.HttpStatus.CREATED;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.UUID;
 
 import dev.eventstore.ledger.domain.AccountKind;
+import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.store.Client;
 import dev.eventstore.ledger.store.Clients;
 import dev.eventstore.ledger.store.Integrity;
@@ -36,9 +38,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/v1")
 class LedgerController {
-	private static final String KEY = "Idempotency-Key";
+	static final String KEY = "Idempotency-Key";
 	/** Whole minor units. 14 digits keeps the fee calculation inside a long. */
-	private static final String AMOUNT = "[1-9][0-9]{0,13}";
+	static final String AMOUNT = "[1-9][0-9]{0,13}";
 
 	private final Ledger ledger;
 	private final Clients clients;
@@ -56,7 +58,11 @@ class LedgerController {
 	record OpenAccountRequest(@NotNull AccountKind kind, @NotNull String currency) {
 	}
 
-	record DepositRequest(@NotNull UUID accountId, @NotNull @Pattern(regexp = AMOUNT) String amount) {
+	record DepositRequest(@NotNull UUID accountId, @NotNull @Pattern(regexp = AMOUNT) String amount,
+			Instant effectiveAt) {
+	}
+
+	record StatusRequest(@NotNull AccountStatus status) {
 	}
 
 	record TransferRequest(@NotNull UUID fromAccountId, @NotNull UUID toAccountId,
@@ -82,12 +88,20 @@ class LedgerController {
 		return ledger.openAccount(caller, key, body.kind(), body.currency());
 	}
 
+	@PostMapping(path = "/accounts/{id}/status", produces = APPLICATION_JSON_VALUE)
+	@ResponseStatus(CREATED)
+	String changeStatus(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
+			@PathVariable UUID id, @Valid @RequestBody StatusRequest body) {
+		require(caller, OPERATOR);
+		return ledger.changeStatus(caller, key, id, body.status());
+	}
+
 	@PostMapping(path = "/deposits", produces = APPLICATION_JSON_VALUE)
 	@ResponseStatus(CREATED)
 	String deposit(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
 			@Valid @RequestBody DepositRequest body) {
 		require(caller, OPERATOR);
-		return ledger.deposit(caller, key, body.accountId(), Long.parseLong(body.amount()));
+		return ledger.deposit(caller, key, body.accountId(), Long.parseLong(body.amount()), body.effectiveAt());
 	}
 
 	@PostMapping(path = "/transfers", produces = APPLICATION_JSON_VALUE)
@@ -103,6 +117,19 @@ class LedgerController {
 		return ledger.account(caller, id);
 	}
 
+	/** as_of: when things happened. known_at: what had been recorded by then. Each defaults to now. */
+	@GetMapping(path = "/accounts/{id}/balance", params = { "as_of" })
+	Ledger.PastBalance balanceAsOf(@RequestAttribute Client caller, @PathVariable UUID id,
+			@RequestParam("as_of") Instant asOf, @RequestParam(name = "known_at", required = false) Instant knownAt) {
+		return ledger.balanceAt(caller, id, asOf, knownAt == null ? Instant.now() : knownAt);
+	}
+
+	@GetMapping(path = "/accounts/{id}/balance", params = { "known_at", "!as_of" })
+	Ledger.PastBalance balanceKnownAt(@RequestAttribute Client caller, @PathVariable UUID id,
+			@RequestParam("known_at") Instant knownAt) {
+		return ledger.balanceAt(caller, id, Instant.now(), knownAt);
+	}
+
 	@GetMapping("/accounts/{id}/entries")
 	Ledger.Statement entries(@RequestAttribute Client caller, @PathVariable UUID id,
 			@RequestParam(defaultValue = "" + Long.MAX_VALUE) long before) {
@@ -115,7 +142,7 @@ class LedgerController {
 		return integrity.check();
 	}
 
-	private static void require(Client caller, Client.Role... allowed) {
+	static void require(Client caller, Client.Role... allowed) {
 		if (!Arrays.asList(allowed).contains(caller.role())) {
 			throw new ResponseStatusException(FORBIDDEN, "Not allowed for role " + caller.role());
 		}
