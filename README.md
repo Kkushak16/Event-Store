@@ -238,3 +238,7 @@ One database transaction does all of this:
 - Any operator can create another operator, so the two-person rule stops mistakes and one careless person, not a determined one.
 - Webhook addresses are checked just before sending. An attacker who controls a domain name's answers to the millisecond could still get past that check.
 - The website keeps API keys in the browser tab until it is closed. That is fine for play money, not for a bank.
+
+## License
+
+[MIT](LICENSE). The website font, Schibsted Grotesk, has its own [Open Font License](src/main/resources/static/fonts/OFL.txt).
