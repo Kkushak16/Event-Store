@@ -47,8 +47,8 @@ k6 simulates 1,000 users against two API servers in containers. Full numbers and
 
 | Test | Result |
 |---|---|
-| PostgreSQL killed during traffic | 20,706 confirmed payments, 0 lost, 0 duplicated |
-| One API server killed during traffic | 34,494 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic | 20,207 confirmed payments, 0 lost, 0 duplicated |
+| One API server killed during traffic | 25,770 confirmed payments, 0 lost, 0 duplicated |
 | 1,000 users for one minute, all on one laptop | 51,358 requests, no errors, transfer p95 631 ms (target was 200 ms) |
 
 ```bash

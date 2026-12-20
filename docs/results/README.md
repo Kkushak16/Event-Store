@@ -12,8 +12,8 @@ Every scenario starts with an empty database. Afterwards, the runner rebuilds al
 | One payment sent 1,000 times at once | Charged once |
 | 1,000 payments in opposite directions between two wallets | Balances unchanged |
 | 1,000 users pay one merchant at once | Every payment arrived, minus the 2% fee |
-| PostgreSQL killed during traffic, then restarted | 20,706 confirmed payments, 0 lost, 0 duplicated |
-| One of two API servers killed, then restarted | 34,494 confirmed payments, 0 lost, 0 duplicated |
+| PostgreSQL killed during traffic, then restarted | 20,207 confirmed payments, 0 lost, 0 duplicated |
+| One of two API servers killed, then restarted | 25,770 confirmed payments, 0 lost, 0 duplicated |
 
 In the crash tests, the process gets `SIGKILL` at least 10 seconds into the traffic. Clients retry with the same idempotency key. "Confirmed" means a client received `201`, and every confirmed ID is then looked up in the database. This covers process crashes, not power loss or a damaged disk.
 
@@ -72,6 +72,20 @@ The same comparison, two runs each, between the version before sealing and the v
 
 Sealing has no measurable effect on transfers, because it happens in the background. After one crash test, all 34,332 events were sealed, and the full integrity check of those events took 1.5 seconds.
 
+## After adding webhooks, standing orders and rate limits
+
+The same comparison between the version before these features and the version with them, with the rate limit turned off and no webhooks or standing orders set up. The old version ran four times and the new one five times.
+
+| | Before, 4 runs | After, 4 of 5 runs | After, 1 of 5 runs |
+|---|---|---|---|
+| p50 | 5 to 7 ms | 4 to 7 ms | 7 ms |
+| p95 | 8 to 11 ms | 8 to 11 ms | 905 ms |
+| p99 | 20 to 41 ms | 20 to 25 ms | 1,330 ms |
+
+Four of the five runs show no difference. One had a stall like the one at 500 requests per second in the first table. That one happened before these features existed, but the cause of both is not confirmed.
+
+The production setup in `deploy/` was also started on the laptop, with HTTPS and Caddy in front. With one API server stopped, the first request took 3.5 seconds and the next seven about 0.2 seconds. All succeeded.
+
 ## Replaying history as a fork
 
 After the API crash test, a fork with unchanged rules replayed all 36,529 events and matched every stored balance. The first call took 2.3 seconds. A second fork, with a 1.5% fee, took 0.2 seconds.
@@ -87,7 +101,7 @@ The rule now always accepts "now", and a test simulates a slow clock. Four runs 
 - The load generator, two API servers, PostgreSQL and monitoring shared one laptop: Intel i7-13620H, 16 GB RAM, Windows 11 and Docker Desktop. They competed for the same CPU.
 - The traffic run lasted one minute. Slow problems, such as memory growth, need a longer run and have not been tested.
 - The highest load was 1,500 requests per second. An attempt with 5,000 simulated users ran the laptop out of memory.
-- With the database down under full load, an API request took 12.7 seconds to return `503`, because it queued behind others that were also waiting.
+- With the database down under full load, an API request took 12.5 seconds to return `503`, because it queued behind others that were also waiting.
 - For about 20 seconds after a restart, the Java servers are slower. That period is reported separately as `cold_start` in the JSON files.
 
 ## Run them yourself
