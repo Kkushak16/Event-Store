@@ -1,5 +1,7 @@
 package dev.eventstore.ledger.api;
 
+import static dev.eventstore.ledger.api.LedgerController.require;
+import static dev.eventstore.ledger.store.Client.Role.CLIENT;
 import static org.springframework.http.HttpStatus.CREATED;
 
 import java.util.UUID;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty("ledger.demo")
 class DemoController {
 	private static final int SESSIONS_PER_HOUR = 30;
+	private static final int ATTACKS_PER_MINUTE = 12;
 
 	private final Demo demo;
 	private final HeavyWork heavy;
@@ -48,7 +51,10 @@ class DemoController {
 	}
 
 	@PostMapping("/v1/demo/attacks")
-	Demo.AttackReport attack(@RequestAttribute Client caller, @Valid @RequestBody AttackRequest body) {
+	Demo.AttackReport attack(@RequestAttribute Client caller, @Valid @RequestBody AttackRequest body,
+			HttpServletRequest request) {
+		require(caller, CLIENT); // staff may see every payment, and an attack locks its two accounts for a moment
+		limiter.take("attack " + request.getRemoteAddr(), limited ? ATTACKS_PER_MINUTE / 60.0 : 0, ATTACKS_PER_MINUTE);
 		return heavy.run(() -> demo.attack(caller, body.transactionId(), body.attack()));
 	}
 }

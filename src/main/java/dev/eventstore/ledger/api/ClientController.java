@@ -55,13 +55,20 @@ class ClientController {
 		return clients.revoke(caller, id);
 	}
 
+	/** A new key for a client that lost the old one. */
+	@PostMapping("/clients/{id}/reset-key")
+	Clients.NewClient resetKey(@RequestAttribute Client caller, @PathVariable UUID id) {
+		require(caller, OPERATOR);
+		return clients.resetKey(id);
+	}
+
 	@GetMapping("/me")
 	Clients.ClientView me(@RequestAttribute Client caller) {
 		return clients.view(caller.id());
 	}
 
 	@PostMapping("/me/rotate-key")
-	Clients.NewClient rotateKey(@RequestAttribute Client caller) {
-		return clients.rotateKey(caller);
+	Clients.NewClient rotateKey(@RequestAttribute Client caller, @RequestAttribute String apiKey) {
+		return clients.rotateKey(caller, apiKey);
 	}
 }

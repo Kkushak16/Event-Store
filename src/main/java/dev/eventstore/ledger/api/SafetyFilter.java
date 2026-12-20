@@ -24,7 +24,7 @@ class SafetyFilter extends OncePerRequestFilter {
 				+ "base-uri 'none'; form-action 'self'; frame-ancestors 'none'" + styles);
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
-		if (request.getRequestURI().startsWith("/v1/") || request.getRequestURI().startsWith("/demo/")) {
+		if (request.getServletPath().startsWith("/v1/") || request.getServletPath().startsWith("/demo/")) {
 			response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"); // balances and keys
 		}
 		if (request.getContentLengthLong() > MAX_BYTES) {

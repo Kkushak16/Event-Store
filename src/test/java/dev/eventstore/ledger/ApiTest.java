@@ -122,4 +122,26 @@ class ApiTest extends IntegrationTest {
 		assertThat(second.body().get("entries").get(0).get("type").asString()).isEqualTo("FundsDeposited");
 		assertThat(second.body().get("nextBefore").isNull()).isTrue();
 	}
+
+	@Test
+	void unclearRequestsAreRefused() {
+		String alice = newClient("CLIENT");
+		String shop = newClient("CLIENT");
+		String from = fundedWallet(alice, 1_000);
+		String to = openAccount(shop, "MERCHANT", "INR");
+		String hold = post(alice, "/v1/holds", transfer(from, to, "1000")).text("holdId");
+		// A typing mistake must not capture everything.
+		assertThat(post(shop, "/v1/holds/" + hold + "/capture", "{\"amuont\":\"10\"}").status()).isEqualTo(400);
+		assertThat(balance(shop, to)).isZero();
+
+		String order = transfer(from, to, "1").replace("}", ",\"every\":\"DAY\",%s}");
+		for (String rest : new String[] { "\"maxRun\":1", "\"maxRuns\":1.5", "\"maxRuns\":\"\"", "\"amount\":\"500\"",
+				"\"firstRunAt\":\"+294277-01-01T00:00:00Z\"" }) {
+			assertThat(post(alice, "/v1/standing-orders", order.formatted(rest)).status()).as(rest).isEqualTo(400);
+		}
+		assertThat(post(OPERATOR, "/v1/clients", "{\"name\":\"a\",\"role\":0}").status()).isEqualTo(400);
+		assertThat(post(OPERATOR, "/v1/clients", "{\"name\":\"a\\u0000b\",\"role\":\"CLIENT\"}").status()).isEqualTo(400);
+		assertThat(get(alice, "/v1/accounts/" + from + "/balance?as_of=%2B294277-01-01T00:00:00Z").status()).isEqualTo(400);
+		assertThat(get(alice, "/v1/accounts/" + from + "/explain?known_at=%2B294277-01-01T00:00:00Z").status()).isEqualTo(400);
+	}
 }

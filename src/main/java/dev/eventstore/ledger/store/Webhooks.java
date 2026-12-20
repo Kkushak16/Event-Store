@@ -116,14 +116,17 @@ public class Webhooks {
 	 * Takes due messages for one minute, so nothing is locked while they are sent. If this server dies,
 	 * another one takes them after that minute.
 	 */
-	// shortcut: one queue for everyone, so slow receivers delay others. Use a queue per webhook when that happens.
+	// shortcut: a few per webhook, so one slow receiver cannot delay others, but twenty could. Use a worker per webhook then.
 	public List<Delivery> take(int count) {
 		return db.sql("""
 				UPDATE webhook_deliveries d SET attempts = attempts + 1, next_attempt_at = now() + interval '1 minute'
-				FROM (SELECT id FROM webhook_deliveries WHERE status = 'PENDING' AND next_attempt_at <= now()
-				      ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED) due, webhooks w, events e
-				WHERE d.id = due.id AND w.id = d.webhook_id AND e.seq = d.event_seq
-				RETURNING d.id, w.url, e.seq, e.type, e.effective_at, e.payload::text AS payload""")
+				FROM (SELECT next.id, w.url FROM webhooks w CROSS JOIN LATERAL (
+				          SELECT id FROM webhook_deliveries
+				          WHERE webhook_id = w.id AND status = 'PENDING' AND next_attempt_at <= now()
+				          ORDER BY next_attempt_at LIMIT 5 FOR UPDATE SKIP LOCKED) next
+				      WHERE w.deleted_at IS NULL LIMIT ?) due, events e
+				WHERE d.id = due.id AND e.seq = d.event_seq
+				RETURNING d.id, due.url, e.seq, e.type, e.effective_at, e.payload::text AS payload""")
 			.param(count)
 			.query(Due.class)
 			.list()

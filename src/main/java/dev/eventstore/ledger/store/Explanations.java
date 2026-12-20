@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import dev.eventstore.ledger.domain.Direction;
 import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
+import dev.eventstore.ledger.domain.Posting;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -39,11 +40,12 @@ public class Explanations {
 
 	/**
 	 * Amount and fee are those of the whole transaction. Corrects is the transaction that this one reverses
-	 * or refunds. RecordedLate means that the ledger learned about it on a later day than it happened.
+	 * or refunds. Returned is how much of this one was given back later. OtherAccountId is who the money went
+	 * to or came from. RecordedLate means that the ledger learned about it on a later day than it happened.
 	 */
 	public record Step(long entryId, long eventSeq, UUID transactionId, String type, String change, String balanceAfter,
-			String amount, String fee, UUID corrects, OffsetDateTime effectiveAt, OffsetDateTime recordedAt,
-			boolean recordedLate) {
+			String amount, String fee, String returned, UUID otherAccountId, UUID corrects, OffsetDateTime effectiveAt,
+			OffsetDateTime recordedAt, boolean recordedLate) {
 	}
 
 	public record OpenHold(UUID holdId, UUID toAccountId, String amount, OffsetDateTime expiresAt) {
@@ -51,7 +53,7 @@ public class Explanations {
 
 	private record Row(long id, long seq, UUID transactionId, String type, String payload, long change,
 			long balanceAfter, UUID corrects, OffsetDateTime effectiveAt, OffsetDateTime recordedAt,
-			boolean recordedLate) {
+			boolean recordedLate, long returned) {
 	}
 
 	// shortcut: adds up every entry of the account, see Ledger.balanceAt.
@@ -72,9 +74,12 @@ public class Explanations {
 				    WHERE (:asOf::timestamptz IS NULL OR ev.effective_at <= :asOf::timestamptz)
 				      AND (:knownAt::timestamptz IS NULL OR ev.recorded_at <= :knownAt::timestamptz)
 				)
-				(SELECT * FROM steps ORDER BY id DESC LIMIT 1)
-				UNION ALL
-				(SELECT * FROM steps WHERE id < :before ORDER BY id DESC LIMIT :size)""")
+				SELECT page.*, (SELECT coalesce(sum(e.amount), 0)::bigint FROM transactions t
+				                JOIN entries e ON e.transaction_id = t.id AND e.direction = 'DEBIT'
+				                WHERE t.refunds_id = page.transaction_id OR t.reverses_id = page.transaction_id) AS returned
+				FROM ((SELECT * FROM steps ORDER BY id DESC LIMIT 1)
+				      UNION ALL
+				      (SELECT * FROM steps WHERE id < :before ORDER BY id DESC LIMIT :size)) page""")
 			.param("id", id)
 			.param("debit", account.kind().change(Direction.DEBIT, 1))
 			.param("asOf", asOf == null ? null : asOf.atOffset(ZoneOffset.UTC))
@@ -85,7 +90,7 @@ public class Explanations {
 			.list();
 		// The first row is always the newest step, whatever the page, because it has the final balance.
 		long balance = all.isEmpty() ? 0 : all.getFirst().balanceAfter();
-		var steps = all.stream().skip(1).map(this::step).toList();
+		var steps = all.stream().skip(1).map(r -> step(id, r)).toList();
 		var holds = asOf != null || knownAt != null ? null : db.sql("""
 				SELECT id AS hold_id, to_account_id, amount::text AS amount, expires_at FROM holds
 				WHERE from_account_id = ? AND status = 'PLACED' ORDER BY expires_at""").param(id).query(OpenHold.class).list();
@@ -93,10 +98,12 @@ public class Explanations {
 				steps.size() < PAGE_SIZE ? null : steps.getLast().entryId(), holds);
 	}
 
-	private Step step(Row r) {
+	private Step step(UUID account, Row r) {
 		var event = (MoneyMoved) new StoredEvent(r.seq(), r.type(), r.payload()).parse(json);
+		UUID other = event.postings().stream().map(Posting::accountId).filter(p -> !p.equals(account)).findFirst().orElseThrow();
 		return new Step(r.id(), r.seq(), r.transactionId(), r.type(), Long.toString(r.change()),
-				Long.toString(r.balanceAfter()), Long.toString(event.amount()), Long.toString(event.fee()), r.corrects(),
+				Long.toString(r.balanceAfter()), Long.toString(event.amount()), Long.toString(event.fee()),
+				Long.toString(r.returned()), other, r.corrects(),
 				r.effectiveAt(), r.recordedAt(), r.recordedLate());
 	}
 }

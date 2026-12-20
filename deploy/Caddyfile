@@ -1,0 +1,10 @@
+# Gets and renews the certificate for SITE_ADDRESS by itself.
+{$SITE_ADDRESS} {
+	encode
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy api1:8080 api2:8080 {
+		# A server that stops answering is left out for 10 seconds.
+		fail_duration 10s
+		lb_try_duration 5s
+	}
+}

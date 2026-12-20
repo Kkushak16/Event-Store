@@ -144,4 +144,39 @@ class WebhooksTest extends IntegrationTest {
 		Thread.sleep(1000);
 		assertThat(received).isEmpty();
 	}
+
+	@Test
+	void revokedClientIsNotToldAnything() throws Exception {
+		post(OPERATOR, "/v1/clients/" + get(shop, "/v1/me").text("id") + "/revoke", "{}");
+		post(alice, "/v1/transfers", transfer(wallet, merchant, "5000"));
+		Thread.sleep(1500);
+		assertThat(received).isEmpty();
+	}
+
+	@Test
+	void givesUpAfterEightAttempts() throws Exception {
+		failures.set(100);
+		post(alice, "/v1/transfers", transfer(wallet, merchant, "5000"));
+		for (int attempt = 1; attempt <= 8; attempt++) {
+			int n = attempt;
+			waitUntil(() -> received.size() == n && deliveries().get(0).hasNonNull("lastError"));
+			// As if the waiting time had passed.
+			OWNER_DB.sql("UPDATE webhook_deliveries SET next_attempt_at = now(), last_error = NULL WHERE webhook_id = ?::uuid AND status = 'PENDING'")
+				.param(webhook)
+				.update();
+		}
+		waitUntil(() -> deliveries().get(0).get("status").asString().equals("FAILED"));
+	}
+
+	@Test
+	void messageOfAStoppedServerIsSentByAnother() throws Exception {
+		post(alice, "/v1/transfers", transfer(wallet, merchant, "5000"));
+		waitUntil(() -> !deliveries().isEmpty() && deliveries().get(0).get("status").asString().equals("DELIVERED"));
+		// A server took the message for a minute and then died. The minute is over.
+		OWNER_DB.sql("UPDATE webhook_deliveries SET status = 'PENDING', next_attempt_at = now() WHERE webhook_id = ?::uuid")
+			.param(webhook)
+			.update();
+		waitUntil(() -> received.size() == 2);
+		assertThat(received.get(0).body().get("id")).isEqualTo(received.get(1).body().get("id"));
+	}
 }

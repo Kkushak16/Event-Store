@@ -75,9 +75,7 @@ public class Seals {
 
 	/** Seals the oldest unsealed events. Returns true when there may be more. */
 	public boolean seal() {
-		if (!lock()) {
-			return false; // the other server is doing it
-		}
+		lock();
 		List<Unsealed> events = db.sql("SELECT e.seq, " + EVENT_TEXT + """
 				FROM events e
 				WHERE e.seq > (SELECT coalesce(max(event_seq), 0) FROM sealed_events) - ?
@@ -108,9 +106,7 @@ public class Seals {
 
 	/** Runs after the seal has committed, so the file never has a batch that the database lost in a crash. */
 	public void publish() {
-		if (!lock()) {
-			return;
-		}
+		lock();
 		SealBatch last = anchors.last().orElse(new SealBatch(0, "", SealBatch.NO_PREVIOUS_ROOT, 0, "", ""));
 		var ready = new ArrayList<SealBatch>();
 		String root = last.root();
@@ -223,8 +219,10 @@ public class Seals {
 			.forEach(seq -> problems.add("Event %d was added behind sealed events".formatted(seq)));
 	}
 
-	private boolean lock() {
-		return db.sql("SELECT pg_try_advisory_xact_lock(2)").query(Boolean.class).single();
+	/** One server at a time. Waits in line, so demo attacks, which also take this lock, cannot keep the sealer out. */
+	private void lock() {
+		db.sql("SELECT pg_advisory_xact_lock(2)").query(rs -> {
+		});
 	}
 
 	private List<SealBatch> batches(String rest, Object... params) {

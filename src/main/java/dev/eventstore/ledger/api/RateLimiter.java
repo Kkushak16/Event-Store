@@ -33,6 +33,14 @@ class RateLimiter {
 		}).allowed();
 	}
 
+	/** Throws 429 when nothing is left, without using anything. */
+	void requireLeft(String caller, double perSecond) {
+		Bucket b = buckets.get(caller);
+		if (perSecond > 0 && b != null && b.tokens() + (System.nanoTime() - b.time()) / 1e9 * perSecond < 1) {
+			throw new TooManyRequests(1);
+		}
+	}
+
 	/** Every bucket is full again after an hour, so nobody gains anything from this. */
 	@Scheduled(fixedDelay = 60_000)
 	void forgetIdle() {

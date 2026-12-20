@@ -28,6 +28,9 @@ class Payer {
 				catch (ResponseStatusException e) {
 					orders.skip(due, e.getReason());
 				}
+				catch (RuntimeException e) {
+					log.warn("Could not pay standing order {}, will try again: {}", due.id(), e.getMessage());
+				}
 			}
 		}
 		catch (RuntimeException e) {

@@ -20,6 +20,11 @@ x-api: &api
     LEDGER_SIGNING_KEY_FILE: /seals/private.pem
     LEDGER_PUBLIC_KEY_FILE: /seals/public.pem
     LEDGER_ANCHOR_FILE: /seals/anchors.log
+    # The website with play money. Visitors also get operator keys, which is fine on your own machine only.
+    LEDGER_DEMO: ${LEDGER_DEMO:-true}
+    LEDGER_DEMO_STAFF: ${LEDGER_DEMO_STAFF:-true}
+    LEDGER_WEBHOOKS_ALLOW_PRIVATE: ${LEDGER_WEBHOOKS_ALLOW_PRIVATE:-true}
+    LEDGER_RATE_LIMIT: ${LEDGER_RATE_LIMIT:-50}
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 
 services:

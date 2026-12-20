@@ -22,7 +22,14 @@ class HoldExpiry {
 	@Scheduled(fixedDelay = 1000)
 	void run() {
 		try {
-			holds.overdue().forEach(holds::expire);
+			for (var hold : holds.overdue()) {
+				try {
+					holds.expire(hold);
+				}
+				catch (RuntimeException e) {
+					log.warn("Could not expire hold {}, will try again: {}", hold, e.getMessage());
+				}
+			}
 		}
 		catch (RuntimeException e) {
 			log.warn("Could not expire holds, will try again: {}", e.getMessage());

@@ -1,0 +1,34 @@
+# Public demo on one server: the same containers as locally, behind HTTPS.
+# See deploy/README.md. Run from the project folder:
+#   docker compose --env-file deploy/.env -f compose.yaml -f deploy/compose.prod.yaml up -d --build
+x-api: &api
+  restart: unless-stopped
+  ports: !reset [] # only Caddy is reachable from outside
+  environment: # no default passwords here
+    DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set it in deploy/.env}
+    DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set it in deploy/.env}
+    LEDGER_OPERATOR_KEY: ${LEDGER_OPERATOR_KEY:?set it in deploy/.env}
+    LEDGER_DEMO_STAFF: "false" # visitors get no operator keys
+    LEDGER_WEBHOOKS_ALLOW_PRIVATE: "false"
+    SERVER_FORWARD_HEADERS_STRATEGY: native # the visitor's address, for the rate limit
+
+services:
+  db:
+    restart: unless-stopped
+  api1: *api
+  api2: *api
+
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    mem_limit: 128m
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set the domain name in deploy/.env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [api1, api2]
+
+volumes:
+  caddy:

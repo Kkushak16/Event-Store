@@ -58,6 +58,8 @@ class WebsiteTest extends IntegrationTest {
 		assertThat(balance(key, wallet)).isEqualTo(95_000);
 
 		assertThat(attack(newClient("CLIENT"), payment, "EDIT_ENTRY").status()).isEqualTo(404);
+		// Staff can read every payment, but must not be able to lock other people's accounts.
+		assertThat(attack(s.get("auditorKey").asString(), payment, "FORGE_EVERYTHING").status()).isEqualTo(403);
 	}
 
 	private Response attack(String key, String payment, String attack) {
@@ -83,6 +85,7 @@ class WebsiteTest extends IntegrationTest {
 		// The operator key from the settings would come back at the next start.
 		assertThat(post(OPERATOR, "/v1/me/rotate-key", "{}").status()).isEqualTo(422);
 		assertThat(post(OPERATOR, "/v1/clients/" + get(OPERATOR, "/v1/me").text("id") + "/revoke", "{}").status()).isEqualTo(422);
+		assertThat(post(newClient("OPERATOR"), "/v1/clients/" + get(OPERATOR, "/v1/me").text("id") + "/revoke", "{}").status()).isEqualTo(422);
 		assertThat(get(second, "/v1/clients").status()).isEqualTo(401);
 		assertThat(get(OPERATOR, "/v1/clients").body().toString()).contains("key test").doesNotContain("esk_");
 	}
@@ -128,5 +131,30 @@ class WebsiteTest extends IntegrationTest {
 	@Test
 	void veryLargeRequestIsRefused() {
 		assertThat(post(OPERATOR, "/v1/clients", "{\"name\":\"" + "x".repeat(70_000) + "\"}").status()).isEqualTo(413);
+	}
+
+	@Test
+	void onlyOneOfManyKeyReplacementsWins() throws Exception {
+		Response created = post(OPERATOR, "/v1/clients", "{\"name\":\"key test\",\"role\":\"CLIENT\"}");
+		String key = created.text("apiKey");
+		var won = simultaneously(10, i -> post(i, key, null, "/v1/me/rotate-key", "{}")).stream()
+			.filter(r -> r.status() == 200)
+			.toList();
+		assertThat(won).hasSize(1);
+		assertThat(get(won.getFirst().text("apiKey"), "/v1/me").status()).isEqualTo(200);
+
+		String reset = "/v1/clients/" + created.text("id") + "/reset-key";
+		assertThat(post(won.getFirst().text("apiKey"), reset, "{}").status()).isEqualTo(403);
+		String next = post(OPERATOR, reset, "{}").text("apiKey");
+		assertThat(get(won.getFirst().text("apiKey"), "/v1/me").status()).isEqualTo(401);
+		assertThat(get(next, "/v1/me").status()).isEqualTo(200);
+		String auditor = get(newClient("AUDITOR"), "/v1/me").text("id");
+		assertThat(post(OPERATOR, "/v1/clients/" + auditor + "/reset-key", "{}").status()).isEqualTo(422);
+	}
+
+	@Test
+	void encodedPathStillNeedsAKey() {
+		assertThat(get(null, "/%761/accounts").status()).isEqualTo(401);
+		assertThat(get(null, "/v1/accounts").status()).isEqualTo(401);
 	}
 }

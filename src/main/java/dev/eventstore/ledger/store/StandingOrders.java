@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class StandingOrders {
 	private static final int MAX_PER_CLIENT = 20;
+	private static final int MAX_RUNS_PER_MINUTE_ORDER = 60;
 	private static final String VIEW = """
 			SELECT id AS standing_order_id, from_account_id, to_account_id, amount::text AS amount, every, status, runs,
 			       max_runs, CASE status WHEN 'ACTIVE' THEN next_run_at END AS next_run_at, last_error
@@ -74,6 +75,9 @@ public class StandingOrders {
 			if (firstRunAt != null && firstRunAt.isBefore(Instant.now().minusSeconds(60))) {
 				throw rejected("The first payment cannot be in the past");
 			}
+			if (every == Every.MINUTE && (maxRuns == null || maxRuns > MAX_RUNS_PER_MINUTE_ORDER)) {
+				throw rejected("Every minute is for trying it out. Set the number of payments, up to " + MAX_RUNS_PER_MINUTE_ORDER);
+			}
 			db.sql("SELECT id FROM api_clients WHERE id = ? FOR NO KEY UPDATE").param(caller.id()).query(UUID.class).single();
 			if (list(caller).stream().filter(o -> o.status().equals("ACTIVE")).count() >= MAX_PER_CLIENT) {
 				throw rejected("A client can have " + MAX_PER_CLIENT + " active standing orders");
@@ -121,7 +125,8 @@ public class StandingOrders {
 	/** Throws the same errors as a normal transfer. Nothing is saved then, and the caller reports it to skip. */
 	public void pay(Due due) {
 		lock(due).forEach(o -> {
-			ledger.transfer(new Client(o.clientId(), Client.Role.CLIENT), "standing-order:" + o.id() + ":" + (o.runs() + 1),
+			// A header cannot contain a line break, so no client can use this key first.
+			ledger.transfer(new Client(o.clientId(), Client.Role.CLIENT), "standing-order\n" + o.id() + "\n" + (o.runs() + 1),
 					o.fromAccountId(), o.toAccountId(), o.amount());
 			advance(o, null);
 		});

@@ -23,7 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class WebhookSender {
 	private static final Logger log = LoggerFactory.getLogger(WebhookSender.class);
-	private static final int BATCH = 20;
+	private static final int BATCH = 100;
 
 	private final Webhooks webhooks;
 	private final WebhookAddress address;
@@ -41,12 +41,10 @@ class WebhookSender {
 	@Scheduled(fixedDelay = 500)
 	void run() {
 		try {
-			for (int size = BATCH; size == BATCH;) {
-				var batch = webhooks.take(BATCH);
-				size = batch.size();
-				if (size > 0) {
-					try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-						batch.forEach(d -> threads.submit(() -> deliver(d)));
+			for (var batch = webhooks.take(BATCH); !batch.isEmpty(); batch = webhooks.take(BATCH)) {
+				try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+					for (var d : batch) {
+						threads.submit(() -> deliver(d));
 					}
 				}
 			}

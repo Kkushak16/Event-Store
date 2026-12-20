@@ -4,7 +4,11 @@
 
 Event Store is a backend service, written in Java, that moves money between accounts and stays correct under races, retries and concurrent servers. Every change is an immutable event. Every transaction has debits equal to credits. Every balance can be rebuilt from the events, and signed seals reveal changes to history, even by someone who controls the database.
 
+It comes with a website where you can pay, ask why a balance is what it is, and attack the ledger yourself.
+
 Built with Java 21, Spring Boot, PostgreSQL and plain SQL. **This is a learning project that uses play money only.**
+
+![The attack page: 40 payments sent at once from a wallet with money for 10](docs/attack.png)
 
 ## What the tests prove
 
@@ -27,6 +31,9 @@ The tests run two API instances against a real PostgreSQL database, and rebuild 
 | The database owner changes a payment in the event, entries and balances, so that everything still adds up | The seal reports it |
 | The database owner recalculates the hashes | The signature is wrong without the signing key |
 | The database owner deletes the newest seals | The published seals reveal it |
+| Two servers making the same repeated payment | Each date is paid once |
+| A webhook receiver that fails, or a server that dies while sending | The message is sent again, with the same ID |
+| A request with a misspelled field, such as `amuont` | Refused, instead of capturing the full amount |
 
 Run them yourself. You need Java 21, Docker and Node 20 or later:
 
@@ -54,7 +61,13 @@ load/run.sh kill-db
 docker compose up --build
 ```
 
+Then open http://localhost:8081 and choose **Open a demo account**. The endpoints are documented at http://localhost:8081/swagger-ui.html.
+
 This starts PostgreSQL and two API instances, on ports 8081 and 8082. Add `--profile monitoring` before `up` for a Grafana dashboard on port 3000. The operator key for local use is `local-operator-key`.
+
+To put it on the internet with HTTPS, see [deploy/README.md](deploy/README.md).
+
+### Use the API
 
 ```bash
 # Create a client. The API key is shown once.
@@ -76,12 +89,19 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | Endpoint | Who | Purpose |
 |---|---|---|
 | `POST /v1/clients` | Operator | Create an API client |
+| `GET /v1/clients` | Operator | The 100 newest clients |
+| `POST /v1/clients/{id}/revoke` | Operator | Stop a client's key, webhooks and repeated payments for good |
+| `POST /v1/clients/{id}/reset-key` | Operator | New key for a customer who lost theirs |
+| `GET /v1/me` | Anyone with a key | Who am I |
+| `POST /v1/me/rotate-key` | Anyone with a key | Replace your own key |
 | `POST /v1/accounts` | Client | Open a wallet or merchant account |
+| `GET /v1/accounts` | Owner; operator and auditor see all | Accounts and balances |
 | `POST /v1/deposits` | Operator | Add play money |
 | `POST /v1/transfers` | Client | Move money; merchants pay a 2% fee |
 | `POST /v1/holds` | Client | Reserve money for a receiver, for 7 days by default |
 | `POST /v1/holds/{id}/capture` | Receiver | Take all or part of the money; the rest is released |
 | `POST /v1/holds/{id}/void` | Receiver, operator | Release the money |
+| `GET /v1/accounts/{id}/holds` | Owner, operator, auditor | Holds to and from an account |
 | `GET /v1/holds/{id}` | Payer, receiver, operator, auditor | Status of a hold |
 | `POST /v1/transactions/{id}/refunds` | Receiver, operator | Give back all or part of a payment |
 | `POST /v1/transactions/{id}/reversal` | Operator | Undo a whole deposit or payment, including the fee |
@@ -94,11 +114,18 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `GET /v1/accounts/{id}/balance?as_of=&known_at=` | Owner, operator, auditor | Balance at a past time, as known at a past time |
 | `GET /v1/accounts/{id}/explain` | Owner, operator, auditor | Why the balance is what it is, step by step |
 | `GET /v1/accounts/{id}/entries` | Owner, operator, auditor | Statement, newest first |
+| `GET /v1/accounts/{id}/statement.csv` | Owner, operator, auditor | The newest 10,000 entries for a spreadsheet |
+| `GET /v1/transactions/{id}` | Owner of an account in it, operator, auditor | Both sides of a transaction |
 | `GET /v1/transactions/{id}/receipt` | Owner of an account in it, operator, auditor | Signed proof of a transaction |
 | `POST /v1/forks` | Operator, auditor | Replay history with a different merchant fee |
 | `GET /v1/integrity` | Operator, auditor | Check the whole ledger and all seals |
+| `GET /v1/reports/trial-balance` | Operator, auditor | Total debits and credits for each kind of account |
+| `POST`, `GET /v1/standing-orders`, `DELETE /v1/standing-orders/{id}` | Client | Repeated payments |
+| `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/{id}` | Client | Where to send messages about your accounts |
+| `GET /v1/webhooks/{id}/deliveries`, `POST .../{deliveryId}/retry` | Client | What was sent, and send it again |
+| `GET /public/key`, `/public/seals/latest`, `/public/seals/{number}` | Anyone, no key | Check receipts and messages yourself |
 
-Every `POST` to the ledger, except `/v1/clients` and `/v1/forks`, needs an `Idempotency-Key` header.
+Every `POST` that moves money or creates something needs an `Idempotency-Key` header. Requests that manage API keys do not, because the saved answer would contain a secret.
 
 ## Time travel
 
@@ -159,6 +186,24 @@ What this does not do:
 - The published file is only as safe as the place it is stored. Locally it is in a Docker volume. In real use, copy it to a place that the ledger's administrators cannot change.
 - Someone who controls the running server has the signing key. Only copies of the published file that are stored elsewhere protect against that.
 
+## Webhooks
+
+The ledger calls your server when something happens on your accounts. The message is saved in the same database transaction as the event (a transactional outbox), so a message exists exactly when its event does.
+
+- A message that fails is sent again after 10 seconds, then 20, 40 and so on, up to 8 times. It can arrive twice, so receivers must remember the `id`.
+- Each message is signed with the seal key. Receivers need only the public key, so there is no shared secret to leak. They should refuse messages older than a few minutes.
+- Addresses inside private networks are refused, when the webhook is added and again before each message. Redirects are not followed.
+
+```bash
+node verify/webhook-receiver.mjs http://localhost:8081 9000
+curl localhost:8081/v1/webhooks -H "Authorization: Bearer <apiKey>" -H "Idempotency-Key: hook-1" \
+  -H "Content-Type: application/json" -d '{"url":"http://host.docker.internal:9000/"}'
+```
+
+## Repeated payments
+
+A standing order pays every day, week or month. The payment and the step to the next date are one database transaction, so a crash or a second server cannot pay twice or skip a date. Dates are counted from the first one: 31 January, 28 February, 31 March. If there is too little money, that date is skipped and the reason is shown.
+
 ## How a transfer works
 
 One database transaction does all of this:
@@ -175,6 +220,7 @@ One database transaction does all of this:
 - **Row locks instead of `SERIALIZABLE`.** Transfers that conflict wait their turn, so no retry loop is needed.
 - **Idempotency keys live in PostgreSQL, not Redis.** The key and the money must commit together. With two stores, a crash between them could charge twice.
 - **Live writes and replay share the same code.** `LedgerEvent.changes()` is the only place that decides how an event changes balances and held money. Forks use it too.
+- **Unclear requests are refused.** Unknown fields, duplicate fields and wrong types get `400`. In a ledger, guessing costs money.
 - **Mistakes are corrected, never edited.** Reversals, refunds and adjustments are new transactions, and reversals and refunds link to the original.
 - **Two people for manual corrections.** A database constraint also stops an operator from approving their own request.
 - **A frozen account keeps its promises.** It cannot start payments or holds, but a receiver can still capture a hold placed earlier.
@@ -188,8 +234,7 @@ One database transaction does all of this:
 - Time travel and explanations add up every entry of the account, so they get slower for accounts with a long history.
 - Time travel covers balances, not held money.
 - A refund does not return the platform fee. A reversal does.
-- There is no rate limiting, TLS or API key revocation yet.
-
-## Next
-
-A dashboard, and a public demo that anyone can try to break.
+- The rate limit, 50 requests per second for each API key, is counted on each server separately.
+- Any operator can create another operator, so the two-person rule stops mistakes and one careless person, not a determined one.
+- Webhook addresses are checked just before sending. An attacker who controls a domain name's answers to the millisecond could still get past that check.
+- The website keeps API keys in the browser tab until it is closed. That is fine for play money, not for a bank.

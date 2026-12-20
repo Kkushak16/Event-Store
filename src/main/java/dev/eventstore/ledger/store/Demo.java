@@ -12,7 +12,8 @@ import dev.eventstore.ledger.domain.AccountKind;
 import dev.eventstore.ledger.domain.LedgerEvent.TransferPosted;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.PermissionDeniedDataAccessException;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.stereotype.Service;
@@ -113,7 +114,7 @@ public class Demo {
 				db.sql(sql).update();
 				throw new IllegalStateException("The app could edit an event");
 			}
-			catch (DataAccessException e) {
+			catch (PermissionDeniedDataAccessException | BadSqlGrammarException e) {
 				return new AttackReport(attack, List.of(sql), e.getMostSpecificCause().getMessage(), List.of());
 			}
 		}
@@ -144,12 +145,16 @@ public class Demo {
 			connection.setAutoCommit(false);
 			connection.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
 			try {
+				if (attack == Attack.FORGE_EVERYTHING) {
+					// In the same order as payments, which prevents deadlocks.
+					ownerDb.sql("SELECT FROM account_balances WHERE account_id IN (?, ?) ORDER BY account_id FOR UPDATE")
+						.params(target.payment().fromAccountId(), target.payment().toAccountId())
+						.query(rs -> {
+						});
+				}
 				statements.forEach(sql -> ownerDb.sql(sql).update());
 				var report = new Integrity(ownerDb, json, new Seals(ownerDb, key, anchors)).check();
 				return new AttackReport(attack, statements, null, report.problems().stream().limit(20).toList());
-			}
-			catch (DataAccessException e) {
-				return new AttackReport(attack, statements, e.getMostSpecificCause().getMessage(), List.of());
 			}
 			finally {
 				connection.rollback();
@@ -163,6 +168,7 @@ public class Demo {
 	/** The receipt check also makes sure that the caller may see the payment and that it is sealed. */
 	private Target target(Client caller, UUID id) {
 		long batch = seals.receipt(caller, id).batch().number();
+		seals.publish(); // or deleting this seal would go unnoticed for a moment
 		return db.sql("""
 				SELECT e.seq, e.type, e.payload::text AS payload FROM transactions t JOIN events e ON e.seq = t.event_seq
 				WHERE t.id = ?""")

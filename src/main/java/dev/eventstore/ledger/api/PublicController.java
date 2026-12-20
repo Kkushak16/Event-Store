@@ -14,9 +14,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/public")
 class PublicController {
 	private final Seals seals;
+	private final HeavyWork heavy;
 
-	PublicController(Seals seals) {
+	PublicController(Seals seals, HeavyWork heavy) {
 		this.seals = seals;
+		this.heavy = heavy;
 	}
 
 	@GetMapping(path = "/key", produces = TEXT_PLAIN_VALUE)
@@ -31,6 +33,6 @@ class PublicController {
 
 	@GetMapping("/seals/{number}")
 	SealBatch seal(@PathVariable long number) {
-		return seals.published(number);
+		return heavy.run(() -> seals.published(number));
 	}
 }

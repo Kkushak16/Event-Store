@@ -36,7 +36,8 @@ class ApiKeyInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-		if (!request.getRequestURI().startsWith("/v1/")) {
+		String path = request.getServletPath(); // decoded, like the path that chooses the controller
+		if (path.startsWith("/public/") || path.startsWith("/demo/")) {
 			limitAddress(request);
 			return true;
 		}
@@ -45,12 +46,14 @@ class ApiKeyInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 			limitAddress(request);
 			throw new ResponseStatusException(UNAUTHORIZED, "Missing API key");
 		}
+		limiter.requireLeft(request.getRemoteAddr(), perSecond); // someone is guessing keys: do not ask the database
 		Client caller = clients.authenticate(header.substring(PREFIX.length())).orElseThrow(() -> {
 			limitAddress(request);
 			return new ResponseStatusException(UNAUTHORIZED, "Unknown API key");
 		});
 		limiter.take(caller.id().toString(), perSecond, (int) (perSecond * 4));
 		request.setAttribute("caller", caller);
+		request.setAttribute("apiKey", header.substring(PREFIX.length()));
 		return true;
 	}
 

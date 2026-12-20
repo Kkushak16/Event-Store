@@ -82,7 +82,17 @@ class StandingOrdersTest extends IntegrationTest {
 			.isEqualTo(404);
 		assertThat(order("0", "\"every\":\"DAY\"").status()).isEqualTo(400);
 		assertThat(order("1", "\"every\":\"YEAR\"").status()).isEqualTo(400);
+		assertThat(order("1", "\"every\":\"MINUTE\"").status()).isEqualTo(422);
+		assertThat(order("1", "\"every\":\"MINUTE\",\"maxRuns\":61").status()).isEqualTo(422);
 		assertThat(order("1", "\"every\":\"DAY\",\"firstRunAt\":\"2020-01-01T00:00:00Z\"").status()).isEqualTo(422);
 		assertThat(delete(alice, "/v1/standing-orders/" + UUID.randomUUID()).status()).isEqualTo(404);
+	}
+
+	@Test
+	void revokedClientPaysNothing() throws Exception {
+		String id = order("100", "\"every\":\"DAY\",\"firstRunAt\":\"2099-01-01T00:00:00Z\"").text("standingOrderId");
+		post(OPERATOR, "/v1/clients/" + get(alice, "/v1/me").text("id") + "/revoke", "{}");
+		assertThat(OWNER_DB.sql("SELECT status FROM standing_orders WHERE id = ?::uuid").param(id).query(String.class).single())
+			.isEqualTo("CANCELLED");
 	}
 }

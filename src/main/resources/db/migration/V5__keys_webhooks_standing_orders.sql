@@ -28,7 +28,7 @@ CREATE TABLE webhook_deliveries (
     delivered_at    timestamptz,
     UNIQUE (webhook_id, event_seq)
 );
-CREATE INDEX ON webhook_deliveries (next_attempt_at) WHERE status = 'PENDING';
+CREATE INDEX ON webhook_deliveries (webhook_id, next_attempt_at) WHERE status = 'PENDING';
 
 CREATE TABLE standing_orders (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
