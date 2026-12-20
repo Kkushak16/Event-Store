@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "Event Store architecture", "locale": "en", "output": "architecture.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "client", "type": "frontend", "label": "Website or app", "sublabel": "Has an API key" },
+    { "id": "api", "type": "backend", "label": "API servers", "sublabel": "Two copies, Java" },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "Events, entries, balances" },
+    { "id": "workers", "type": "backend", "label": "Background workers", "sublabel": "Inside each API server" },
+    { "id": "seals", "type": "security", "label": "Published seals", "sublabel": "File outside the database" },
+    { "id": "receiver", "type": "external", "label": "Customer's server", "sublabel": "Can check the signature" },
+    { "id": "verifier", "type": "security", "label": "Verifier", "sublabel": "Separate program" }
+  ],
+  "connections": [
+    { "id": "request", "from": "client", "to": "api", "label": "Payment", "variant": "emphasis" },
+    { "id": "write", "from": "api", "to": "db", "label": "One transaction", "variant": "emphasis" },
+    { "id": "work", "from": "db", "to": "workers", "label": "New events" },
+    { "id": "publish", "from": "workers", "to": "seals", "label": "Signed seals", "variant": "security" },
+    { "id": "webhook", "from": "workers", "to": "receiver", "label": "Webhooks", "variant": "dashed" },
+    { "id": "proof", "from": "seals", "to": "verifier", "label": "Compare", "variant": "security" }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": { "title": "One payment, step by step", "locale": "en", "output": "payment.html", "quality_profile": "standard", "viewBox": [620, 875], "column_fit": "spread", "legend": { "mode": "hidden" } },
+  "participants": [
+    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "App and its server" },
+    { "id": "api", "type": "backend", "label": "API server", "sublabel": "Runs the steps" },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "Guards the rules" }
+  ],
+  "segments": [
+    { "from": 205, "to": 635, "label": "One database transaction" },
+    { "from": 705, "to": 790, "label": "Afterwards, in the background" }
+  ],
+  "messages": [
+    { "id": "pay", "from": "client", "to": "api", "y": 175, "label": "POST /v1/transfers", "variant": "emphasis" },
+    { "id": "key", "from": "api", "to": "db", "y": 240, "label": "Save Idempotency-Key", "note": "A repeat waits here, then gets the saved answer" },
+    { "id": "lock", "from": "api", "to": "db", "y": 318, "label": "Lock customer balances", "note": "In ID order: no deadlocks" },
+    { "id": "funds", "from": "db", "to": "api", "y": 384, "label": "Current balances", "variant": "return", "note": "Too little money: undo, 422" },
+    { "id": "event", "from": "api", "to": "db", "y": 450, "label": "Add event and entries", "note": "And a webhook message" },
+    { "id": "balances", "from": "api", "to": "db", "y": 516, "label": "Update balances", "note": "Shared fee account last" },
+    { "id": "commit", "from": "api", "to": "db", "y": 582, "label": "Commit", "variant": "emphasis", "note": "Debits must equal credits" },
+    { "id": "done", "from": "api", "to": "client", "y": 670, "label": "201 Created", "variant": "return" },
+    { "id": "seal", "from": "api", "to": "db", "y": 740, "label": "Seal the event", "variant": "dashed" },
+    { "id": "hook", "from": "api", "to": "client", "y": 765, "label": "Signed webhook", "variant": "dashed" }
+  ],
+  "activations": [
+    { "participant": "api", "from": 175, "to": 676, "type": "backend" },
+    { "participant": "db", "from": 234, "to": 627, "type": "database" }
+  ]
+}

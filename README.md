@@ -204,7 +204,15 @@ curl localhost:8081/v1/webhooks -H "Authorization: Bearer <apiKey>" -H "Idempote
 
 A standing order pays every day, week or month. The payment and the step to the next date are one database transaction, so a crash or a second server cannot pay twice or skip a date. Dates are counted from the first one: 31 January, 28 February, 31 March. If there is too little money, that date is skipped and the reason is shown.
 
+## How it fits together
+
+![A website or app sends a payment to one of two API servers, which write to PostgreSQL in one transaction. Background workers inside the API servers read new events, publish signed seals to a file outside the database and send webhooks to the customer's server. A separate verifier checks the published seals.](docs/diagrams/architecture.svg)
+
+The database enforces the rules, and the published seals reveal it if someone rewrites the database.
+
 ## How a transfer works
+
+<img src="docs/diagrams/payment.svg" width="700" alt="One payment between the client, an API server and PostgreSQL. The steps are listed below. Afterwards, in the background, the event is sealed and a signed webhook is sent.">
 
 One database transaction does all of this:
 
