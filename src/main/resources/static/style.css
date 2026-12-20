@@ -25,13 +25,13 @@ a{color:inherit;text-underline-offset:3px}
 .soft{color:var(--soft)}.small{font-size:15px}.bad{color:var(--bad)}.good{color:var(--green-text)}
 .num{white-space:nowrap}
 .top{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-.brand{font-weight:800;text-decoration:none;font-size:19px}
+.brand{font-weight:800;text-decoration:none;font-size:19px;padding-block:9px}
 nav{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none}
 nav a{padding:10px 12px;text-decoration:none;border-radius:8px;flex:none}
 nav a:hover{background:var(--line)}
 nav a[aria-current]{background:var(--ink);color:var(--bg);font-weight:600}
 .foot{border-top:1px solid var(--line);display:flex;gap:8px 32px;flex-wrap:wrap;justify-content:space-between;font-size:15px;padding-block:20px}
-.foot>*+*{margin-top:0}
+.foot>*+*{margin-top:0}.foot{align-items:center}.foot a{display:inline-block;padding-block:10px}
 
 /* The medicine-box split: a green field and a pink one */
 .split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
@@ -53,7 +53,8 @@ nav a[aria-current]{background:var(--ink);color:var(--bg);font-weight:600}
 .t td+td{border-left:1px solid color-mix(in srgb,currentColor 35%,transparent);white-space:nowrap}
 .t tfoot td{text-align:right}
 
-form,.form{display:grid;gap:14px;max-width:520px}
+form,.form{display:grid;gap:14px;max-width:520px;align-content:start}
+::placeholder{color:var(--soft);opacity:1}
 label{display:grid;gap:5px;font-weight:600;font-size:15px}
 label.check{grid-template-columns:auto 1fr;align-items:center;gap:10px}
 input,select,textarea{font:inherit;font-size:16px;font-weight:400;min-height:44px;width:100%;padding:9px 11px;border:1.5px solid var(--soft);border-radius:8px;background:var(--field);color:var(--ink)}
@@ -62,7 +63,7 @@ input[type=range]{padding:0;accent-color:var(--green)}input[type=checkbox]{width
 button,.button{font:600 16px/1.2 "Schibsted Grotesk",system-ui,sans-serif;min-height:44px;padding:11px 18px;border-radius:8px;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 button:hover{opacity:.86}button:disabled{opacity:.5;cursor:progress}
 button.plain{background:transparent;color:inherit;border-color:currentColor}
-.split button{background:var(--on-green);border-color:var(--on-green);color:#fff}.split button.plain{background:transparent;color:inherit}
+.split button{background:var(--on-green);border-color:var(--on-green);color:#fff}.split button.plain{background:transparent;color:inherit;border-color:currentColor}
 a:focus-visible,:focus-visible{outline:3px solid var(--green);outline-offset:2px}.split :focus-visible{outline-color:currentColor}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .error{color:var(--bad);font-weight:600}.error:empty{display:none}
@@ -93,6 +94,6 @@ code{overflow-wrap:anywhere;font-size:.9em}
 .checks{list-style:none;margin:0;padding:0}.checks li{padding:10px 0;border-bottom:1px solid var(--line)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;max-width:min(92vw,560px);z-index:9}
 #toast:empty{display:none}
-@media(max-width:800px){.split{grid-template-columns:minmax(0,1fr)}.split.tall>*{min-height:0}nav{order:3;flex-basis:100%;margin-inline:-6px}.top{gap:4px 16px}#leave{margin-left:auto}html{scroll-padding-top:120px}}
+@media(max-width:800px){.split{grid-template-columns:minmax(0,1fr)}.split.tall>*{min-height:0}.top{position:static}nav{order:3;flex-basis:100%;margin-inline:-6px;flex-wrap:wrap}.top{gap:4px 16px}#leave{margin-left:auto}html{scroll-padding-top:0}}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:8.5em minmax(0,1fr);border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--soft)}.stack .r{text-align:left}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

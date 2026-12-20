@@ -29,10 +29,12 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
 const short = (id) => `${id.slice(0, 8)}…`;
 
 // --- Session: the API keys of the people this visitor plays. Forgotten when the tab closes.
+let operator = 0; // which operator key the staff page uses
 let session = null;
 try { session = JSON.parse(sessionStorage.getItem('session')); } catch { /* not ours */ }
 function save(next) {
   session = next;
+  operator = 0;
   if (next) sessionStorage.setItem('session', JSON.stringify(next));
   else sessionStorage.removeItem('session');
 }
@@ -46,11 +48,18 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 5000);
 }
 
+// A disabled or redrawn button loses the focus, and keyboard users would have to start again at the top.
+let pressed;
+main.addEventListener('click', (e) => { pressed = e.target.closest('button') ?? pressed; });
+function keepFocus(b) {
+  if (b && document.activeElement === document.body) (b.isConnected ? b : main).focus({ preventScroll: true });
+}
+
 /** A button that cannot be pressed twice while it works. */
 function button(label, work, cls = '', onError = (e) => toast(e.message)) {
   const b = h(`button${cls}`, { type: 'button', onclick: async () => {
     b.disabled = true;
-    try { await work(); } catch (e) { onError(e); } finally { b.disabled = false; }
+    try { await work(); } catch (e) { onError(e); } finally { b.disabled = false; keepFocus(b); }
   } }, label);
   return b;
 }
@@ -65,7 +74,7 @@ function form(fields, actions) {
     const work = actions[e.submitter?.value] ?? Object.values(actions)[0];
     error.textContent = '';
     buttons.forEach((b) => { b.disabled = true; });
-    try { await work(Object.fromEntries(new FormData(el))); } catch (x) { error.textContent = x.message; } finally { buttons.forEach((b) => { b.disabled = false; }); }
+    try { await work(Object.fromEntries(new FormData(el))); } catch (x) { error.textContent = x.message; } finally { buttons.forEach((b) => { b.disabled = false; }); if (el.isConnected) keepFocus(e.submitter); }
   } }, fields, error, h('div.row', null, buttons));
   return el;
 }
@@ -102,7 +111,6 @@ async function refresh(keepScroll = true) {
   const mine = ++showing;
   const pages = allowed();
   let name = location.hash.slice(1) || 'start';
-  if (name === 'main') return;
   if (!pages[name]) name = Object.keys(pages)[0];
   $('nav').replaceChildren(...Object.entries(pages).filter(([, p]) => p.title)
     .map(([id, p]) => h('a', { href: `#${id}`, 'aria-current': id === name ? 'page' : null }, p.title)));
@@ -121,7 +129,9 @@ async function refresh(keepScroll = true) {
     }
     main.replaceChildren(h('section.band', null, h('h1', null, 'This page could not load'), h('p.error', null, e.message), button('Try again', () => refresh())));
   }
-  if (!keepScroll) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
+  document.title = `${pages[name].title ?? 'Start'} · Event Store ledger`;
+  if (keepScroll) keepFocus(pressed && [...main.querySelectorAll('button')].find((b) => b.textContent === pressed.textContent) || (pressed && main));
+  else { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
 
 function allowed() {
@@ -194,7 +204,9 @@ function activity(who, steps, currency, extra) {
       h('span.soft.small.num', null, `Balance ${money(s.balanceAfter, currency)}`),
       h('div.row', null,
         button('Show both sides', async () => {
-          if (place.childNodes.length) place.replaceChildren();
+          const open = place.childNodes.length > 0;
+          place.parentNode.querySelector('button').setAttribute('aria-expanded', String(!open));
+          if (open) place.replaceChildren();
           else place.replaceChildren(tAccount(await get(who, `/v1/transactions/${s.transactionId}`)), h('p.small', null, 'Transaction ID: ', h('span.id', null, s.transactionId)));
         }, '.plain'), extra?.(s)),
       place);
@@ -232,11 +244,11 @@ function receiverFields() {
   pick.addEventListener('change', sync);
   return [pick, other];
 }
-function receiver({ to, other }) {
-  const id = to || other.trim();
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new Error('Enter the account ID of the receiver');
-  return id;
+function validId(text, what) {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text.trim())) throw new Error(`Enter the ${what}`);
+  return text.trim();
 }
+const receiver = ({ to, other }) => to || validId(other, 'account ID of the receiver');
 
 const status = (account) => [account.status !== 'ACTIVE' && h('p', null, h('strong', null, `This account is ${account.status.toLowerCase()}.`)),
   h('p.small', null, 'Account ID: ', h('span.id', null, account.accountId))];
@@ -259,12 +271,13 @@ async function wallet() {
   };
   const send = async (path, body, message) => {
     await post(you, path, body, keyFor([path, body]));
+    attemptBody = undefined;
     toast(message);
     await refresh();
   };
   return [
     h('section.split', null,
-      h('div', null, h('h1', null, 'You can spend'), h('div.balance', null, money(account.available, c)),
+      h('div', null, h('h1', null, account.status === 'ACTIVE' ? 'You can spend' : 'You have'), h('div.balance', null, money(account.available, c)),
         h('p', null, account.held === '0' ? 'Nothing is reserved.' : `${money(account.held, c)} more is reserved. Your full balance is ${money(account.balance, c)}.`),
         status(account)),
       h('div', null, latest ? tAccount(latest) : h('p', null, 'Your first payment will show here, with both of its sides.'))),
@@ -338,7 +351,7 @@ async function receiverPage(me, title, text) {
 
 async function why() {
   const people = [['customer', 'Your wallet'], ['friend', 'Friend’s wallet'], ['shop', 'Shop']].filter(([who]) => session[who]);
-  const answer = h('div.result');
+  const answer = h('div.result', { 'aria-live': 'polite' });
   const ask = async (v) => {
     const who = session[v.who];
     const account = await get(who, `/v1/accounts/${who.accountId}/balance`);
@@ -349,7 +362,7 @@ async function why() {
     answer.replaceChildren(h('h2', null, `${money(first.balance, first.currency)}, because of these steps`),
       first.openHolds?.length ? h('p', null, `${first.openHolds.length} open reservation${first.openHolds.length > 1 ? 's' : ''} reduce what can be spent, but not the balance.`) : '', box);
   };
-  const result = h('div.result');
+  const result = h('div.result', { 'aria-live': 'polite' });
   const bps = field('Shop fee in percent', 'fee', { type: 'number', min: 0, max: 100, step: 0.01, value: '1.5', required: true });
   const checker = session.auditorKey ?? session.operatorKeys?.[0];
   const asker = form([choice('Account', 'who', people), field('What was the balance at this time?', 'asOf', { type: 'datetime-local' }),
@@ -366,10 +379,10 @@ async function why() {
         if (v.fee === '' || !(percent >= 0 && percent <= 100)) throw new Error('Enter a fee from 0 to 100');
         const r = await call(checker, 'POST', '/v1/forks', { from: '2000-01-01T00:00:00Z', merchantFeeBps: Math.round(percent * 100) });
         const mine = r.differences.filter((d) => nameOf(d.accountId) || !['WALLET', 'MERCHANT'].includes(d.kind));
-        result.replaceChildren(h('p', null, h('strong', null, `${r.eventsReplayed} events replayed. ${r.accountsChanged} balance${r.accountsChanged === 1 ? '' : 's'} would be different.`)),
+        result.replaceChildren(h('div.result', null, h('p', null, h('strong', null, `${r.eventsReplayed} events replayed. ${r.accountsChanged} balance${r.accountsChanged === 1 ? '' : 's'} would be different.`)),
           mine.length ? grid(['Account', 'Real', 'With this fee', 'Difference'], mine.map((d) => [nameOf(d.accountId) ?? KINDS[d.kind],
-            money(d.realBalance, d.currency), money(d.forkBalance, d.currency), money(d.difference, d.currency, true)])) : h('p', null, 'None of your accounts change. Pay the shop first, then try again.'),
-          r.eventsRefused > 0 && h('p', null, `${r.eventsRefused} events could not have happened, because someone would have had too little money.`));
+            money(d.realBalance, d.currency), money(d.forkBalance, d.currency), money(d.difference, d.currency, true)])) : h('p', null, percent === 2 ? 'This is the real fee, so nothing changes.' : 'None of your accounts change. Pay the shop first, then try again.'),
+          r.eventsRefused > 0 && h('p', null, `${r.eventsRefused} events could not have happened, because someone would have had too little money.`)));
       } }), result)),
   ];
 }
@@ -451,7 +464,9 @@ async function proof() {
   const checks = h('div.result', { 'aria-live': 'polite' });
   const editor = h('textarea', { id: 'event', spellcheck: false });
   let loaded;
+  let loading = 0;
   const load = async (id) => {
+    const mine = ++loading;
     checks.replaceChildren(h('p.soft', null, 'Waiting for the seal…'));
     const r = await receipt(who.apiKey, id);
     let published = null;
@@ -459,7 +474,9 @@ async function proof() {
       published = await call(null, 'GET', `/public/seals/${r.batch.number}`).catch((e) => { if (e.status !== 404) throw e; return null; });
       if (!published) await new Promise((done) => setTimeout(done, 400));
     }
-    loaded = { receipt: r, published, key: await call(null, 'GET', '/public/key') };
+    const key = await call(null, 'GET', '/public/key');
+    if (mine !== loading) return; // another transaction was chosen in the meantime
+    loaded = { receipt: r, published, key };
     editor.value = r.event;
     await check();
   };
@@ -487,7 +504,6 @@ async function proof() {
       checks))];
 }
 
-let operator = 0;
 async function staff() {
   const keys = session.operatorKeys ?? [];
   const me = { apiKey: keys[operator] ?? session.auditorKey };
@@ -495,7 +511,8 @@ async function staff() {
   const [trial, accounts, waiting] = await Promise.all([get(me, '/v1/reports/trial-balance'), get(me, '/v1/accounts'), get(me, '/v1/adjustments')]);
   const customers = accounts.filter((a) => ['WALLET', 'MERCHANT'].includes(a.kind));
   const label = (a) => `${nameOf(a.accountId) ?? short(a.accountId)} · ${KINDS[a.kind]} · ${money(a.balance, a.currency)}${a.status === 'ACTIVE' ? '' : ` · ${a.status.toLowerCase()}`}`;
-  customers.sort((a, b) => !nameOf(a.accountId) - !nameOf(b.accountId));
+  // The server puts the newest change first. A fixed order stops the chosen account from changing after each action.
+  customers.sort((a, b) => !nameOf(a.accountId) - !nameOf(b.accountId) || a.accountId.localeCompare(b.accountId));
   const options = customers.map((a) => [a.accountId, label(a)]);
   const currencyOf = (id) => accounts.find((a) => a.accountId === id).currency;
   const result = h('div.result', { 'aria-live': 'polite' });
@@ -520,9 +537,9 @@ async function staff() {
       h('div', null, h('h2', null, 'Add money'), form([choice('Account', 'accountId', options), amountField(), field('When it happened, if earlier', 'effectiveAt', { type: 'datetime-local' })], {
         'Add money': async (v) => { await post(me, '/v1/deposits', { accountId: v.accountId, amount: minor(v.amount, currencyOf(v.accountId)), effectiveAt: v.effectiveAt ? new Date(v.effectiveAt).toISOString() : null }); await done('Added'); } })),
       h('div', null, h('h2', null, 'Ask for a correction'), form([choice('Account', 'accountId', options), choice('Direction', 'direction', [['CREDIT', 'Give money'], ['DEBIT', 'Take money']]), amountField(), field('Reason', 'reason', { maxlength: 500, required: true })], {
-        'Ask for approval': async (v) => { await post(me, '/v1/adjustments', { ...v, amount: minor(v.amount, currencyOf(v.accountId)) }); await done('Now a different operator must approve it'); } })),
+        'Ask for approval': async (v) => { if (!v.reason.trim()) throw new Error('Enter a reason'); await post(me, '/v1/adjustments', { ...v, amount: minor(v.amount, currencyOf(v.accountId)) }); await done('Now a different operator must approve it'); } })),
       h('div', null, h('h2', null, 'Undo a payment'), form([field('Transaction ID', 'id', { required: true })], {
-        'Undo all of it': async (v) => { await post(me, `/v1/transactions/${encodeURIComponent(v.id.trim())}/reversal`); await done('Undone, including the fee'); } })),
+        'Undo all of it': async (v) => { await post(me, `/v1/transactions/${validId(v.id, 'transaction ID. Each payment shows it under "Show both sides"')}/reversal`); await done('Undone, including the fee'); } })),
       h('div', null, h('h2', null, 'Freeze or close an account'), form([choice('Account', 'accountId', options), choice('New status', 'status', [['FROZEN', 'Frozen'], ['ACTIVE', 'Active'], ['CLOSED', 'Closed forever']])], {
         'Change status': async (v) => { await post(me, `/v1/accounts/${v.accountId}/status`, { status: v.status }); await done('Changed'); } })),
       h('div', null, h('h2', null, 'Close accounting days'), form([field('Up to and including, in UTC', 'day', { type: 'date', required: true })], {
@@ -550,9 +567,10 @@ async function developer() {
       h('div', null, h('h2', null, 'Ask for your balance'), h('pre', null, `curl ${location.origin}/v1/accounts/${who.accountId}/balance \\\n  -H "Authorization: Bearer <API key>"`),
         h('p', null, h('a', { href: 'swagger-ui.html' }, 'All endpoints, with a form to try them'))))),
     h('section.band', null, h('h2', null, 'Webhooks'),
-      h('p', null, 'The ledger calls your server when something happens on your accounts. Every message is signed, and is sent again for about 20 minutes if your server does not answer.'),
-      hooks.length < 3 && form([field('Address of your server', 'url', { type: 'url', placeholder: 'https://example.com/ledger', required: true })], {
-        'Add webhook': async (v) => { await post(who, '/v1/webhooks', { url: v.url }); toast('Added. Make a payment to see a message.'); await refresh(); } }),
+      h('p', null, 'The ledger calls your server when something happens on your accounts. Every message is signed, and is sent again for about 20 minutes if your server does not answer. ',
+        h('a', { href: 'https://github.com/Kkushak16/Event-Store/blob/main/verify/webhook-receiver.mjs', rel: 'noopener' }, 'An example server that checks the signature'), '.'),
+      hooks.length >= 3 ? h('p', null, 'You have the most webhooks a client can have. Delete one to add another.') : form([field('Address of your server', 'url', { type: 'url', placeholder: 'https://example.com/ledger', required: true })], {
+        'Add webhook': async (v) => { if (hooks.some((w) => w.url === v.url)) throw new Error('You already have this address'); await post(who, '/v1/webhooks', { url: v.url }); toast('Added. Make a payment to see a message.'); await refresh(); } }),
       hooks.map((w, i) => h('div', null, h('div.row', null, h('h3.id', null, w.url),
         button('Delete', async () => { await call(who.apiKey, 'DELETE', `/v1/webhooks/${w.webhookId}`); await refresh(); }, '.plain'), button('Update list', () => refresh(), '.plain')),
       deliveries[i].length ? grid(['Event', 'Result', 'Attempts', ''], deliveries[i].slice(0, 10).map((d) => [`${d.type} #${d.eventSeq}`,
@@ -567,5 +585,7 @@ $('leave').addEventListener('click', () => {
 });
 // Choosing the current page again shows its newest data.
 $('nav').addEventListener('click', (e) => { if (e.target.hash === location.hash) refresh(); });
+// Not a page: the address must stay the same.
+document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
 addEventListener('hashchange', () => refresh(false));
 refresh();
