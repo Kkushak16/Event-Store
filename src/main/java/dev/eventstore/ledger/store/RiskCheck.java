@@ -83,10 +83,10 @@ class RiskCheck {
 		long seq = journal.append(caller, event, null);
 		db.sql("""
 				INSERT INTO risk_checks (id, event_seq, payer_account_id, receiver_account_id, amount, decision, score,
-				                         scorer_version)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+				                         scorer_version, subject, subject_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
 			.params(event.checkId(), seq, payer.id(), receiver.id(), amount, event.decision().name(), event.score(),
-					event.scorerVersion())
+					event.scorerVersion(), event.subject().name(), event.subjectId())
 			.update();
 		if (blocked) {
 			throw new RiskBlocked(new RiskBlocked.Block(event.checkId(), event.score(), event.reasons()));

@@ -5,8 +5,10 @@ import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
 
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -22,6 +24,7 @@ import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.BalanceChange;
 import dev.eventstore.ledger.domain.LedgerEvent;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldChanged;
+import dev.eventstore.ledger.domain.LedgerEvent.HoldPlaced;
 import dev.eventstore.ledger.domain.LedgerEvent.MoneyMoved;
 import dev.eventstore.ledger.domain.LedgerEvent.RefundPosted;
 import dev.eventstore.ledger.domain.LedgerEvent.TransactionReversed;
@@ -41,6 +44,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RiskBlocked.class)
 class Journal {
+	/** The usual status of a reply; the API turns it into 201 for writes. */
+	static final int OK = 200;
+	static final int ACCEPTED = 202;
 	private static final String ACCOUNT = """
 			SELECT a.id, a.kind, a.currency, b.status, a.owner_id, b.balance, b.held, b.min_balance
 			FROM accounts a JOIN account_balances b ON b.account_id = a.id
@@ -70,6 +76,19 @@ class Journal {
 	 * block is the exception: it commits, and a retry gets the same block.
 	 */
 	String once(Client caller, String key, List<?> request, Supplier<?> work) {
+		return reply(caller, key, request, work).body();
+	}
+
+	/** A response and its HTTP status. */
+	public record Reply(String body, int status) {
+	}
+
+	/** Wraps a result that is accepted but not finished, such as a transfer held for review: HTTP 202. */
+	record Accepted(Object body) {
+	}
+
+	/** Like once, for work that can answer with another status than the usual one. */
+	Reply reply(Client caller, String key, List<?> request, Supplier<?> work) {
 		byte[] hash = Hash.sha256(json.writeValueAsString(request));
 		int inserted = db.sql("""
 				INSERT INTO idempotency_keys (client_id, key, request_hash) VALUES (?, ?, ?)
@@ -89,7 +108,7 @@ class Journal {
 			if (saved.responseStatus() != null && saved.responseStatus() == RiskBlocked.STATUS) {
 				throw new RiskBlocked(json.readValue(saved.response(), RiskBlocked.Block.class));
 			}
-			return saved.response();
+			return new Reply(saved.response(), saved.responseStatus() == null ? OK : saved.responseStatus());
 		}
 		Object result;
 		try {
@@ -101,11 +120,36 @@ class Journal {
 				.update();
 			throw e;
 		}
-		String response = json.writeValueAsString(result);
-		db.sql("UPDATE idempotency_keys SET response = ? WHERE client_id = ? AND key = ?")
-			.params(response, caller.id(), key)
+		Integer status = result instanceof Accepted ? ACCEPTED : null;
+		String response = json.writeValueAsString(result instanceof Accepted a ? a.body() : result);
+		db.sql("UPDATE idempotency_keys SET response = ?, response_status = ? WHERE client_id = ? AND key = ?")
+			.params(response, status, caller.id(), key)
 			.update();
-		return response;
+		return new Reply(response, status == null ? OK : status);
+	}
+
+	/**
+	 * Reserves money for the receiver. Both accounts must already be locked.
+	 *
+	 * @return when the hold expires
+	 */
+	Instant placeHold(Client caller, UUID holdId, Map<UUID, Account> accounts, UUID fromId, UUID toId, long amount,
+			Duration lifetime) {
+		Account from = accounts.get(fromId);
+		Account to = accounts.get(toId);
+		from.requireActive();
+		if (to.status() == AccountStatus.CLOSED) {
+			throw rejected("Account is closed");
+		}
+		// PostgreSQL keeps microseconds, so the event and the table must not differ in nanoseconds.
+		Instant expiresAt = Instant.now().plus(lifetime).truncatedTo(ChronoUnit.MICROS);
+		record(caller, new HoldPlaced(holdId, from.id(), to.id(), to.currency(), amount, expiresAt), accounts, null);
+		db.sql("""
+				INSERT INTO holds (id, from_account_id, to_account_id, currency, amount, expires_at)
+				VALUES (?, ?, ?, ?, ?, ?)""")
+			.params(holdId, from.id(), to.id(), to.currency(), amount, expiresAt.atOffset(ZoneOffset.UTC))
+			.update();
+		return expiresAt;
 	}
 
 	/**

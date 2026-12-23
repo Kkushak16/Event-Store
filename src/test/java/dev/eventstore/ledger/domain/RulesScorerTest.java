@@ -45,6 +45,17 @@ class RulesScorerTest {
 	}
 
 	@Test
+	void middleScoresGoToReview() {
+		// New receiver opened minutes ago, almost everything sent: 100 + 200 + 200.
+		var review = scorer.assess(new RiskFeatures(950, 1_000, 10_000, 5, 0, 0, 0, 0, true, 0));
+		assertThat(review.score()).isEqualTo(500);
+		assertThat(review.decision()).isEqualTo(Decision.REVIEW);
+		var allow = scorer.assess(new RiskFeatures(100, 1_000, 10_000, 5, 0, 0, 0, 0, true, 0));
+		assertThat(allow.score()).isEqualTo(300);
+		assertThat(allow.decision()).isEqualTo(Decision.ALLOW);
+	}
+
+	@Test
 	void accountTakeoverPatternIsBlocked() {
 		// New receiver opened minutes ago, almost everything sent, far above the usual payment.
 		var a = scorer.assess(new RiskFeatures(9_900, 9_900, 10_000, 5, 1, 100, 1, 100, true, 100));

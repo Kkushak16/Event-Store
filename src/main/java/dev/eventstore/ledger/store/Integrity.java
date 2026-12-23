@@ -70,7 +70,17 @@ public class Integrity {
 				   OR r.payer_account_id::text <> e.payload ->> 'payerAccountId'
 				   OR r.receiver_account_id::text <> e.payload ->> 'receiverAccountId'
 				   OR r.amount <> (e.payload ->> 'amount')::bigint OR r.decision <> e.payload ->> 'decision'
-				   OR r.score <> (e.payload ->> 'score')::int OR r.scorer_version <> e.payload ->> 'scorerVersion'""");
+				   OR r.score <> (e.payload ->> 'score')::int OR r.scorer_version <> e.payload ->> 'scorerVersion'
+				   OR r.subject <> e.payload ->> 'subject'
+				   OR r.subject_id IS DISTINCT FROM (e.payload ->> 'subjectId')::uuid""");
+		report(problems, "Risk review event %s does not match the risk_reviews table", """
+				SELECT coalesce(e.seq, v.event_seq)::text
+				FROM (SELECT * FROM events WHERE type = 'RiskReviewed') e
+				FULL JOIN risk_reviews v ON v.event_seq = e.seq
+				LEFT JOIN risk_checks r ON r.id = v.check_id
+				WHERE e.seq IS NULL OR v.check_id IS NULL OR v.check_id::text <> e.payload ->> 'checkId'
+				   OR v.approved <> (e.payload ->> 'approved')::boolean OR v.reviewer_id <> e.actor_id
+				   OR r.decision <> 'REVIEW' OR r.subject_id::text <> e.payload ->> 'holdId'""");
 		report(problems, "Event %s was added to a closed period", """
 				SELECT e.seq::text FROM events e
 				JOIN period_closes p ON e.seq > p.event_seq

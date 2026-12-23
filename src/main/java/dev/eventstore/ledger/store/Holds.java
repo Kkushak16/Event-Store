@@ -4,21 +4,17 @@ import static dev.eventstore.ledger.store.Journal.notFound;
 import static dev.eventstore.ledger.store.Journal.rejected;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldCaptured;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldExpired;
-import dev.eventstore.ledger.domain.LedgerEvent.HoldPlaced;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldVoided;
 import dev.eventstore.ledger.domain.LedgerEvent.RiskChecked;
+import dev.eventstore.ledger.domain.LedgerEvent.RiskReviewed;
 import dev.eventstore.ledger.store.Client.Role;
 import dev.eventstore.ledger.store.TransactionView.RiskView;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -79,21 +75,8 @@ public class Holds {
 			var receiver = ledger.receiverFor(caller, from, to);
 			UUID holdId = UUID.randomUUID();
 			RiskChecked check = risk.check(caller, RiskChecked.Subject.HOLD, holdId, from, receiver, amount);
-			var accounts = journal.lock(from, to);
-			accounts.get(from).requireActive();
-			if (accounts.get(to).status() == AccountStatus.CLOSED) {
-				throw rejected("Account is closed");
-			}
-			// PostgreSQL keeps microseconds, so the event and the table must not differ in nanoseconds.
-			Instant expiresAt = Instant.now().plus(lifetime).truncatedTo(ChronoUnit.MICROS);
-			var event = new HoldPlaced(holdId, from, to, receiver.currency(), amount, expiresAt);
-			journal.record(caller, event, accounts, null);
-			db.sql("""
-					INSERT INTO holds (id, from_account_id, to_account_id, currency, amount, expires_at)
-					VALUES (?, ?, ?, ?, ?, ?)""")
-				.params(event.holdId(), from, to, receiver.currency(), amount, expiresAt.atOffset(ZoneOffset.UTC))
-				.update();
-			return find(event.holdId()).view(check);
+			journal.placeHold(caller, holdId, journal.lock(from, to), from, to, amount, lifetime);
+			return find(holdId).view(check);
 		});
 	}
 
@@ -111,6 +94,9 @@ public class Holds {
 			if (hold.overdue()) {
 				throw rejected("Hold has expired");
 			}
+			if (reviewOf(id) instanceof Review r && r.approved() == null) {
+				throw rejected("Hold is waiting for a risk review");
+			}
 			long amount = requested == null ? hold.amount() : requested;
 			if (amount > hold.amount()) {
 				throw rejected("Amount is more than the hold");
@@ -118,6 +104,62 @@ public class Holds {
 			var result = journal.post(caller,
 					new HoldCaptured(UUID.randomUUID(), id, hold.fromAccountId(), hold.toAccountId(),
 							ledger.feeAccount(receiver), hold.currency(), hold.amount(), amount, ledger.feeBps(receiver)),
+					accounts, null);
+			setStatus(id, "CAPTURED");
+			return result;
+		});
+	}
+
+	/** A hold the risk check sent to review, and the operator's decision so far. */
+	private record Review(UUID checkId, RiskChecked.Subject subject, Boolean approved) {
+	}
+
+	private Review reviewOf(UUID holdId) {
+		return db.sql("""
+				SELECT r.id AS check_id, r.subject, v.approved FROM risk_checks r LEFT JOIN risk_reviews v ON v.check_id = r.id
+				WHERE r.subject_id = ? AND r.decision = 'REVIEW'""")
+			.param(holdId)
+			.query(Review.class)
+			.optional()
+			.orElse(null);
+	}
+
+	/**
+	 * An operator decides on a payment held for review. Approving a held transfer captures all of it, as the
+	 * payer asked; approving a hold lets the receiver capture it as usual. Rejecting releases the money.
+	 */
+	public String review(Client caller, String key, UUID id, boolean approve) {
+		return journal.once(caller, key, List.of("reviewHold", id, approve), () -> {
+			Hold hold = find(id);
+			var accounts = journal.lock(hold.fromAccountId(), hold.toAccountId());
+			hold = find(id);
+			Review review = reviewOf(id);
+			if (review == null) {
+				throw notFound("Review");
+			}
+			if (review.approved() != null) {
+				throw rejected("Hold was already reviewed");
+			}
+			hold.requirePlaced();
+			if (hold.overdue()) {
+				throw rejected("Hold has expired");
+			}
+			long seq = journal.append(caller, new RiskReviewed(review.checkId(), id, approve), null);
+			db.sql("INSERT INTO risk_reviews (check_id, event_seq, approved, reviewer_id) VALUES (?, ?, ?, ?)")
+				.params(review.checkId(), seq, approve, caller.id())
+				.update();
+			if (!approve) {
+				journal.record(caller, new HoldVoided(id, hold.fromAccountId(), hold.amount()), accounts, null);
+				setStatus(id, "VOIDED");
+				return find(id).view();
+			}
+			if (review.subject() == RiskChecked.Subject.HOLD) {
+				return hold.view();
+			}
+			var receiver = accounts.get(hold.toAccountId());
+			var result = journal.post(caller,
+					new HoldCaptured(UUID.randomUUID(), id, hold.fromAccountId(), hold.toAccountId(),
+							ledger.feeAccount(receiver), hold.currency(), hold.amount(), hold.amount(), ledger.feeBps(receiver)),
 					accounts, null);
 			setStatus(id, "CAPTURED");
 			return result;

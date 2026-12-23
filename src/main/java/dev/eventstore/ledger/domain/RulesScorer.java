@@ -7,11 +7,12 @@ import java.util.ArrayList;
  * is a different scorer, so it needs a new version, or replaying old decisions would give other answers.
  */
 public class RulesScorer implements RiskScorer {
+	static final int REVIEW_AT = 500;
 	static final int BLOCK_AT = 800;
 
 	@Override
 	public String version() {
-		return "rules-1";
+		return "rules-2";
 	}
 
 	@Override
@@ -46,7 +47,7 @@ public class RulesScorer implements RiskScorer {
 			reasons.add("DRAINS_BALANCE");
 		}
 		score = Math.min(score, 1000);
-		// shortcut: no REVIEW yet; phase 7 step 2 turns middle scores into holds.
-		return new Assessment(score >= BLOCK_AT ? Decision.BLOCK : Decision.ALLOW, score, reasons);
+		Decision decision = score >= BLOCK_AT ? Decision.BLOCK : score >= REVIEW_AT ? Decision.REVIEW : Decision.ALLOW;
+		return new Assessment(decision, score, reasons);
 	}
 }

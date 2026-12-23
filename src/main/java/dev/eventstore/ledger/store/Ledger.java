@@ -5,6 +5,7 @@ import static dev.eventstore.ledger.store.Journal.rejected;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -16,6 +17,7 @@ import java.util.stream.Collectors;
 import dev.eventstore.ledger.domain.AccountKind;
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.Direction;
+import dev.eventstore.ledger.domain.RiskScorer;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountOpened;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountStatusChanged;
 import dev.eventstore.ledger.domain.LedgerEvent.FundsDeposited;
@@ -133,21 +135,32 @@ public class Ledger {
 		});
 	}
 
-	/** A customer's own payment, scored by the risk check first. */
+	/** How long an operator has to review a held payment before the money goes back to the payer. */
+	static final Duration REVIEW_TIME = Duration.ofHours(24);
+
+	/**
+	 * A customer's own payment, scored by the risk check first. A payment sent to review becomes a hold, with
+	 * the payment's id, until an operator decides: HTTP 202.
+	 */
 	@Transactional(noRollbackFor = RiskBlocked.class)
-	public String transfer(Client caller, String key, UUID from, UUID to, long amount) {
+	public Journal.Reply transfer(Client caller, String key, UUID from, UUID to, long amount) {
 		return transfer(caller, key, from, to, amount, true);
 	}
 
 	/** Without the risk check for a standing order: its owner authorised it in advance. */
 	@Transactional(noRollbackFor = RiskBlocked.class)
-	String transfer(Client caller, String key, UUID from, UUID to, long amount, boolean riskCheck) {
-		return journal.once(caller, key, List.of("transfer", from, to, amount), () -> {
+	Journal.Reply transfer(Client caller, String key, UUID from, UUID to, long amount, boolean riskCheck) {
+		return journal.reply(caller, key, List.of("transfer", from, to, amount), () -> {
 			Account target = receiverFor(caller, from, to);
 			UUID transactionId = UUID.randomUUID();
 			RiskChecked risk = riskCheck
 					? this.risk.check(caller, RiskChecked.Subject.TRANSFER, transactionId, from, target, amount) : null;
 			var accounts = journal.lock(from, to);
+			if (risk != null && risk.decision() == RiskScorer.Decision.REVIEW) {
+				Instant expiresAt = journal.placeHold(caller, transactionId, accounts, from, to, amount, REVIEW_TIME);
+				return new Journal.Accepted(new Holds.HoldView(transactionId, "PLACED", from, to, target.currency(),
+						Long.toString(amount), expiresAt.atOffset(ZoneOffset.UTC), TransactionView.RiskView.of(risk)));
+			}
 			accounts.get(from).requireActive();
 			return journal.post(caller, new TransferPosted(transactionId, from, to, feeAccount(target),
 					target.currency(), amount, feeBps(target)), accounts, null).withRisk(risk);

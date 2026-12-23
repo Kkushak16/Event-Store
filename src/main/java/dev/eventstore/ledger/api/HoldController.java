@@ -70,6 +70,14 @@ class HoldController {
 				body == null || body.amount() == null ? null : Long.valueOf(body.amount()));
 	}
 
+	/** An operator approves or rejects a payment the risk check held for review. */
+	@PostMapping(path = "/risk/reviews/{id}/{decision:approve|reject}", produces = APPLICATION_JSON_VALUE)
+	String review(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
+			@PathVariable UUID id, @PathVariable String decision) {
+		require(caller, OPERATOR);
+		return holds.review(caller, key, id, decision.equals("approve"));
+	}
+
 	@PostMapping(path = "/holds/{id}/void", produces = APPLICATION_JSON_VALUE)
 	@ResponseStatus(CREATED)
 	String cancel(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,

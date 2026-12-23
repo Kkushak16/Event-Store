@@ -49,6 +49,13 @@ public sealed interface LedgerEvent {
 		}
 	}
 
+	/**
+	 * An operator's decision on a payment the risk check held for review. Approving a held transfer is
+	 * followed by its capture, rejecting by a void: those events move the money, this one only records why.
+	 */
+	record RiskReviewed(UUID checkId, UUID holdId, boolean approved) implements LedgerEvent {
+	}
+
 	/** What this event does to each account it touches. */
 	default Map<UUID, BalanceChange> changes(Function<UUID, AccountKind> kindOf) {
 		var changes = new LinkedHashMap<UUID, BalanceChange>();

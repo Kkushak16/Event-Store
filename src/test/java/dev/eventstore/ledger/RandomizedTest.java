@@ -92,14 +92,15 @@ class RandomizedTest extends IntegrationTest {
 
 		void run(long seed) {
 			for (int step = 0; step < STEPS; step++) {
-				int operation = random.nextInt(12);
+				int operation = random.nextInt(13);
 				Response r = run(operation, "" + random.nextInt(1, 3_000));
 				assertThat(r.status()).as("seed %d, group %d, step %d, operation %d: %s", seed, instance, step, operation, r.body())
-					.isIn(201, 422);
+					.isIn(200, 201, 202, 422);
 				if (r.body().has("transactionId")) {
 					transactions.add(r.text("transactionId"));
 				}
-				if (r.body().has("holdId") && !holds.contains(r.text("holdId"))) {
+				// A transfer held for review (202) may go to alice's own wallet, which the shop cannot see.
+				if (r.status() == 201 && r.body().has("holdId") && !holds.contains(r.text("holdId"))) {
 					holds.add(r.text("holdId"));
 				}
 			}
@@ -139,6 +140,7 @@ class RandomizedTest extends IntegrationTest {
 				case 8 -> refund(amount);
 				case 9 -> setStatus(wallet, random.nextInt(4) == 0 ? "FROZEN" : "ACTIVE");
 				case 10 -> adjust(wallet, amount);
+				case 11 -> review();
 				default -> random.nextBoolean() ? closePeriod(nextOpenDay()) : closeNewAccount();
 			};
 		}
@@ -156,6 +158,19 @@ class RandomizedTest extends IntegrationTest {
 							random.nextBoolean() ? "CREDIT" : "DEBIT", amount));
 			return send(secondOperator, "/v1/adjustments/" + request.text("adjustmentId")
 					+ (random.nextInt(3) == 0 ? "/reject" : "/approve"), "");
+		}
+
+		/**
+		 * A new wallet sends all its money to a new account, which the risk check always sends to review. Only
+		 * the first instance has the check on, so the payment goes there.
+		 */
+		private Response review() {
+			String fresh = fundedWallet(alice, 5_000);
+			Response held = post(0, alice, UUID.randomUUID().toString(), "/v1/transfers",
+					transfer(fresh, openAccount(shop, "WALLET", "INR"), "5000"));
+			assertThat(held.status()).as("%s", held.body()).isEqualTo(202);
+			return send(OPERATOR, "/v1/risk/reviews/" + held.text("holdId")
+					+ (random.nextBoolean() ? "/reject" : "/approve"), "");
 		}
 
 		private Response closeNewAccount() {

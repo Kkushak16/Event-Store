@@ -3,6 +3,7 @@ package dev.eventstore.ledger.api;
 import static dev.eventstore.ledger.store.Client.Role.AUDITOR;
 import static dev.eventstore.ledger.store.Client.Role.CLIENT;
 import static dev.eventstore.ledger.store.Client.Role.OPERATOR;
+import static org.springframework.http.HttpStatus.ACCEPTED;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CREATED;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
@@ -107,12 +108,13 @@ class LedgerController {
 		return ledger.deposit(caller, key, body.accountId(), Long.parseLong(body.amount()), body.effectiveAt());
 	}
 
+	/** 201 when the money moved, 202 when the risk check held it for review. */
 	@PostMapping(path = "/transfers", produces = APPLICATION_JSON_VALUE)
-	@ResponseStatus(CREATED)
-	String transfer(@RequestAttribute Client caller, @RequestHeader(KEY) @NotBlank @Size(max = 255) String key,
-			@Valid @RequestBody TransferRequest body) {
+	ResponseEntity<String> transfer(@RequestAttribute Client caller,
+			@RequestHeader(KEY) @NotBlank @Size(max = 255) String key, @Valid @RequestBody TransferRequest body) {
 		require(caller, CLIENT);
-		return ledger.transfer(caller, key, body.fromAccountId(), body.toAccountId(), Long.parseLong(body.amount()));
+		var reply = ledger.transfer(caller, key, body.fromAccountId(), body.toAccountId(), Long.parseLong(body.amount()));
+		return ResponseEntity.status(reply.status() == ACCEPTED.value() ? ACCEPTED : CREATED).body(reply.body());
 	}
 
 	@GetMapping("/accounts/{id}/balance")
