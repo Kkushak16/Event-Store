@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,6 +27,8 @@ class RiskFallbackTest extends IntegrationTest {
 	static final long SLOW = 777;
 	static final long FAILING = 666;
 	static final long A_LITTLE_SLOW = 555;
+	/** Allowed whatever it looks like, so a fork with the rules scorer has a decision to change. */
+	static final long LENIENT = 333;
 	/** How many scorers run at once now, and the most seen. */
 	static final AtomicInteger running = new AtomicInteger();
 	static final AtomicInteger mostAtOnce = new AtomicInteger();
@@ -43,6 +46,9 @@ class RiskFallbackTest extends IntegrationTest {
 
 				@Override
 				public Assessment assess(RiskFeatures f) {
+					if (f.amount() == LENIENT) {
+						return new Assessment(Decision.ALLOW, 0, List.of());
+					}
 					if (f.amount() == FAILING) {
 						throw new IllegalStateException("scorer bug");
 					}

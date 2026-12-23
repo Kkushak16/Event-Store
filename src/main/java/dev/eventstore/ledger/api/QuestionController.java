@@ -36,15 +36,15 @@ class QuestionController {
 		this.explanations = explanations;
 	}
 
-	/** Without merchantFeeBps, replays the real rules. */
-	record ForkRequest(@NotNull Instant from, @Min(0) @Max(10_000) Integer merchantFeeBps) {
+	/** Without merchantFeeBps, replays the real rules. With scorer, also scores every risk check again. */
+	record ForkRequest(@NotNull Instant from, @Min(0) @Max(10_000) Integer merchantFeeBps, String scorer) {
 	}
 
 	/** No idempotency key: nothing is saved. */
 	@PostMapping("/forks")
 	Forks.ForkReport fork(@RequestAttribute Client caller, @Valid @RequestBody ForkRequest body) {
 		require(caller, OPERATOR, AUDITOR);
-		return heavy.run(() -> forks.fork(body.from(), body.merchantFeeBps()));
+		return heavy.run(() -> forks.fork(body.from(), body.merchantFeeBps(), body.scorer()));
 	}
 
 	@GetMapping("/accounts/{id}/explain")

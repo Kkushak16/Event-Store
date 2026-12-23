@@ -9,10 +9,25 @@ import java.util.ArrayList;
 public class RulesScorer implements RiskScorer {
 	static final int REVIEW_AT = 500;
 	static final int BLOCK_AT = 800;
+	/** The first version: the same rules, with no review band. Kept so a fork can replay its decisions. */
+	public static final RulesScorer RULES_1 = new RulesScorer("rules-1", BLOCK_AT);
+
+	private final String version;
+	private final int reviewAt;
+
+	/** The current version, rules-2. */
+	public RulesScorer() {
+		this("rules-2", REVIEW_AT);
+	}
+
+	private RulesScorer(String version, int reviewAt) {
+		this.version = version;
+		this.reviewAt = reviewAt;
+	}
 
 	@Override
 	public String version() {
-		return "rules-2";
+		return version;
 	}
 
 	@Override
@@ -47,7 +62,7 @@ public class RulesScorer implements RiskScorer {
 			reasons.add("DRAINS_BALANCE");
 		}
 		score = Math.min(score, 1000);
-		Decision decision = score >= BLOCK_AT ? Decision.BLOCK : score >= REVIEW_AT ? Decision.REVIEW : Decision.ALLOW;
+		Decision decision = score >= BLOCK_AT ? Decision.BLOCK : score >= reviewAt ? Decision.REVIEW : Decision.ALLOW;
 		return new Assessment(decision, score, reasons);
 	}
 }

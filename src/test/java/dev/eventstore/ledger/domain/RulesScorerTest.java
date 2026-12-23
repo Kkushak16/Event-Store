@@ -56,6 +56,14 @@ class RulesScorerTest {
 	}
 
 	@Test
+	void rulesOneHadNoReviewBand() {
+		var f = new RiskFeatures(950, 1_000, 10_000, 5, 0, 0, 0, 0, true, 0);
+		assertThat(RulesScorer.RULES_1.version()).isEqualTo("rules-1");
+		assertThat(RulesScorer.RULES_1.assess(f).decision()).isEqualTo(Decision.ALLOW);
+		assertThat(RulesScorer.RULES_1.assess(f).score()).isEqualTo(scorer.assess(f).score());
+	}
+
+	@Test
 	void accountTakeoverPatternIsBlocked() {
 		// New receiver opened minutes ago, almost everything sent, far above the usual payment.
 		var a = scorer.assess(new RiskFeatures(9_900, 9_900, 10_000, 5, 1, 100, 1, 100, true, 100));

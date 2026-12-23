@@ -109,10 +109,11 @@ abstract class IntegrationTest {
 	void booksStillBalance() {
 		Response report = get(OPERATOR, "/v1/integrity");
 		assertThat(report.body().get("ok").asBoolean()).as(report.body().toString()).isTrue();
-		// A fork with unchanged rules must give exactly the real balances.
-		JsonNode fork = post(OPERATOR, "/v1/forks", "{\"from\":\"2000-01-01T00:00:00Z\"}").body();
+		// A fork with unchanged rules must give exactly the real balances, and the same scorer the same decisions.
+		JsonNode fork = post(OPERATOR, "/v1/forks", "{\"from\":\"2000-01-01T00:00:00Z\",\"scorer\":\"rules-2\"}").body();
 		assertThat(fork.get("accountsChanged").asLong()).as(fork.toString()).isZero();
 		assertThat(fork.get("eventsRefused").asLong()).as(fork.toString()).isZero();
+		assertThat(fork.get("scorer").get("sameScorerMismatches").asLong()).as(fork.toString()).isZero();
 	}
 
 	/** Even numbers go to the first instance, odd numbers to the second. */
