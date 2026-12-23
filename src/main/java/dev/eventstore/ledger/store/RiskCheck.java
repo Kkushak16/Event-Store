@@ -1,13 +1,26 @@
 package dev.eventstore.ledger.store;
 
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import dev.eventstore.ledger.domain.LedgerEvent.RiskChecked;
 import dev.eventstore.ledger.domain.RiskFeatures;
 import dev.eventstore.ledger.domain.RiskScorer;
+import dev.eventstore.ledger.domain.RiskScorer.Assessment;
 import dev.eventstore.ledger.domain.RiskScorer.Decision;
 import dev.eventstore.ledger.domain.RulesScorer;
 import dev.eventstore.ledger.store.Journal.Account;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -48,15 +61,31 @@ class RiskCheck {
 			      FROM risk_checks
 			      WHERE payer_account_id = :payer AND checked_at > now() - interval '24 hours') r""";
 
+	// In memory with no input or output, so it cannot be slow: no payment ever goes unchecked.
+	private static final RiskScorer FALLBACK = new RulesScorer();
+	private static final Logger log = LoggerFactory.getLogger(RiskCheck.class);
+
 	private final JdbcClient db;
 	private final Journal journal;
 	private final boolean enabled;
-	private final RiskScorer scorer = new RulesScorer();
+	private final RiskScorer scorer;
+	private final Duration timeout;
+	private final MeterRegistry meters;
+	private final Timer scoring;
+	private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
-	RiskCheck(JdbcClient db, Journal journal, @Value("${ledger.risk.enabled}") boolean enabled) {
+	RiskCheck(JdbcClient db, Journal journal, @Value("${ledger.risk.enabled}") boolean enabled,
+			@Value("${ledger.risk.timeout-ms}") long timeoutMs, ObjectProvider<RiskScorer> scorer, MeterRegistry meters) {
 		this.db = db;
 		this.journal = journal;
 		this.enabled = enabled;
+		this.scorer = scorer.getIfAvailable(() -> FALLBACK);
+		this.timeout = Duration.ofMillis(timeoutMs);
+		this.meters = meters;
+		this.scoring = Timer.builder("ledger.risk.scoring")
+			.description("Time to score one payment, waiting for a slow scorer included")
+			.publishPercentileHistogram()
+			.register(meters);
 	}
 
 	/**
@@ -74,12 +103,32 @@ class RiskCheck {
 		Account payer = journal.find(payerId);
 		RiskFeatures features = features(payer, receiver, amount);
 		long started = System.nanoTime();
-		var assessment = scorer.assess(features);
-		long micros = (System.nanoTime() - started) / 1000;
+		RiskScorer used = scorer;
+		Assessment assessment;
+		// The scorer runs on its own thread, so a slow one can be abandoned at the deadline.
+		Future<Assessment> running = threads.submit(() -> scorer.assess(features));
+		try {
+			assessment = running.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+		}
+		catch (TimeoutException | ExecutionException | InterruptedException e) {
+			running.cancel(true);
+			if (e instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			log.warn("Scorer {} failed or took over {}, used {}: {}", scorer.version(), timeout, FALLBACK.version(),
+					e.toString());
+			used = FALLBACK;
+			assessment = FALLBACK.assess(features);
+		}
+		long nanos = System.nanoTime() - started;
+		boolean fallback = used != scorer;
+		scoring.record(nanos, TimeUnit.NANOSECONDS);
+		meters.counter("ledger.risk.decisions", "decision", assessment.decision().name(), "scorer", used.version(),
+				"fallback", Boolean.toString(fallback)).increment();
 		boolean blocked = assessment.decision() == Decision.BLOCK;
 		var event = new RiskChecked(UUID.randomUUID(), subject, blocked ? null : subjectId, payer.id(), receiver.id(),
-				payer.currency(), amount, assessment.decision(), assessment.score(), scorer.version(),
-				assessment.reasons(), features, false, micros);
+				payer.currency(), amount, assessment.decision(), assessment.score(), used.version(),
+				assessment.reasons(), features, fallback, nanos / 1000);
 		long seq = journal.append(caller, event, null);
 		db.sql("""
 				INSERT INTO risk_checks (id, event_seq, payer_account_id, receiver_account_id, amount, decision, score,
