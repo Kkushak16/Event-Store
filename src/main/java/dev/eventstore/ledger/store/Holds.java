@@ -12,12 +12,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.eventstore.ledger.domain.AccountStatus;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldCaptured;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldExpired;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldPlaced;
 import dev.eventstore.ledger.domain.LedgerEvent.HoldVoided;
+import dev.eventstore.ledger.domain.LedgerEvent.RiskChecked;
 import dev.eventstore.ledger.store.Client.Role;
+import dev.eventstore.ledger.store.TransactionView.RiskView;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,22 +41,29 @@ public class Holds {
 	private final JdbcClient db;
 	private final Journal journal;
 	private final Ledger ledger;
+	private final RiskCheck risk;
 
-	Holds(JdbcClient db, Journal journal, Ledger ledger) {
+	Holds(JdbcClient db, Journal journal, Ledger ledger, RiskCheck risk) {
 		this.db = db;
 		this.journal = journal;
 		this.ledger = ledger;
+		this.risk = risk;
 	}
 
 	public record HoldView(UUID holdId, String status, UUID fromAccountId, UUID toAccountId, String currency,
-			String amount, OffsetDateTime expiresAt) {
+			String amount, OffsetDateTime expiresAt, @JsonInclude(JsonInclude.Include.NON_NULL) RiskView risk) {
 	}
 
 	private record Hold(UUID id, UUID fromAccountId, UUID toAccountId, String currency, long amount, String status,
 			OffsetDateTime expiresAt, boolean overdue) {
 
 		HoldView view() {
-			return new HoldView(id, status, fromAccountId, toAccountId, currency, Long.toString(amount), expiresAt);
+			return view(null);
+		}
+
+		HoldView view(RiskChecked risk) {
+			return new HoldView(id, status, fromAccountId, toAccountId, currency, Long.toString(amount), expiresAt,
+					RiskView.of(risk));
 		}
 
 		void requirePlaced() {
@@ -63,9 +73,12 @@ public class Holds {
 		}
 	}
 
+	@Transactional(noRollbackFor = RiskBlocked.class)
 	public String place(Client caller, String key, UUID from, UUID to, long amount, Duration lifetime) {
 		return journal.once(caller, key, List.of("placeHold", from, to, amount, lifetime), () -> {
 			var receiver = ledger.receiverFor(caller, from, to);
+			UUID holdId = UUID.randomUUID();
+			RiskChecked check = risk.check(caller, RiskChecked.Subject.HOLD, holdId, from, receiver, amount);
 			var accounts = journal.lock(from, to);
 			accounts.get(from).requireActive();
 			if (accounts.get(to).status() == AccountStatus.CLOSED) {
@@ -73,14 +86,14 @@ public class Holds {
 			}
 			// PostgreSQL keeps microseconds, so the event and the table must not differ in nanoseconds.
 			Instant expiresAt = Instant.now().plus(lifetime).truncatedTo(ChronoUnit.MICROS);
-			var event = new HoldPlaced(UUID.randomUUID(), from, to, receiver.currency(), amount, expiresAt);
+			var event = new HoldPlaced(holdId, from, to, receiver.currency(), amount, expiresAt);
 			journal.record(caller, event, accounts, null);
 			db.sql("""
 					INSERT INTO holds (id, from_account_id, to_account_id, currency, amount, expires_at)
 					VALUES (?, ?, ?, ?, ?, ?)""")
 				.params(event.holdId(), from, to, receiver.currency(), amount, expiresAt.atOffset(ZoneOffset.UTC))
 				.update();
-			return find(event.holdId()).view();
+			return find(event.holdId()).view(check);
 		});
 	}
 

@@ -42,9 +42,12 @@ import tools.jackson.databind.json.JsonMapper;
 abstract class IntegrationTest {
 	static final String OPERATOR = "test-operator-key-0123456789";
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
-	/** The races send far more requests than the limit allows. */
+	/**
+	 * The races send far more requests than the limit allows. The risk check is off, because it would block
+	 * them as card testing; RiskTest switches it on.
+	 */
 	static final Map<String, String> SWITCHES = Map.of("LEDGER_RATE_LIMIT", "0", "LEDGER_WEBHOOKS_ALLOW_PRIVATE", "true",
-			"LEDGER_DEMO", "true", "LEDGER_DEMO_STAFF", "true");
+			"LEDGER_DEMO", "true", "LEDGER_DEMO_STAFF", "true", "LEDGER_RISK", "false");
 	static final JdbcClient OWNER_DB;
 	static final Path SEALS;
 	static final Path PUBLIC_KEY;
@@ -125,7 +128,8 @@ abstract class IntegrationTest {
 						"--DB_OWNER_USER=" + POSTGRES.getUsername(), "--DB_OWNER_PASSWORD=" + POSTGRES.getPassword(),
 						"--LEDGER_OPERATOR_KEY=" + OPERATOR, "--LEDGER_SIGNING_KEY_FILE=" + SEALS.resolve("private.pem"),
 						"--LEDGER_PUBLIC_KEY_FILE=" + PUBLIC_KEY, "--LEDGER_ANCHOR_FILE=" + ANCHORS,
-						"--LEDGER_RATE_LIMIT=0", "--LEDGER_WEBHOOKS_ALLOW_PRIVATE=true", "--LEDGER_DEMO=true", "--LEDGER_DEMO_STAFF=true");
+						"--LEDGER_RATE_LIMIT=0", "--LEDGER_WEBHOOKS_ALLOW_PRIVATE=true", "--LEDGER_DEMO=true", "--LEDGER_DEMO_STAFF=true",
+						"--LEDGER_RISK=false");
 			}
 			return Integer.parseInt(secondInstance.getEnvironment().getProperty("local.server.port"));
 		}

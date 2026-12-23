@@ -127,7 +127,7 @@ public class StandingOrders {
 		lock(due).forEach(o -> {
 			// A header cannot contain a line break, so no client can use this key first.
 			ledger.transfer(new Client(o.clientId(), Client.Role.CLIENT), "standing-order\n" + o.id() + "\n" + (o.runs() + 1),
-					o.fromAccountId(), o.toAccountId(), o.amount());
+					o.fromAccountId(), o.toAccountId(), o.amount(), false);
 			advance(o, null);
 		});
 	}

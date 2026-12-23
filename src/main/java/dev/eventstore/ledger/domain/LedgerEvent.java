@@ -36,6 +36,19 @@ public sealed interface LedgerEvent {
 	record AdjustmentRejected(UUID adjustmentId) implements LedgerEvent {
 	}
 
+	/**
+	 * A risk decision about a payment, recorded before the payment itself. It moves no money. A blocked
+	 * payment has no subject ID, because it never happened.
+	 */
+	record RiskChecked(UUID checkId, Subject subject, UUID subjectId, UUID payerAccountId, UUID receiverAccountId,
+			String currency, long amount, RiskScorer.Decision decision, int score, String scorerVersion,
+			List<String> reasons, RiskFeatures features, boolean fallback, long scoredMicros) implements LedgerEvent {
+
+		public enum Subject {
+			TRANSFER, HOLD
+		}
+	}
+
 	/** What this event does to each account it touches. */
 	default Map<UUID, BalanceChange> changes(Function<UUID, AccountKind> kindOf) {
 		var changes = new LinkedHashMap<UUID, BalanceChange>();

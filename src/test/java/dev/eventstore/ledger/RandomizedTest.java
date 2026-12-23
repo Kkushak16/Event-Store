@@ -12,11 +12,14 @@ import java.util.stream.Stream;
 
 import dev.eventstore.ledger.domain.LedgerEvent;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * Random operations, including invalid ones, from several groups of customers at once. Each request must
- * be accepted or cleanly refused, and the integrity check afterwards must find nothing wrong.
+ * be accepted or cleanly refused, and the integrity check afterwards must find nothing wrong. The risk
+ * check is on in the first instance only, like during a rolling deploy: its blocks must not break any rule.
  */
+@TestPropertySource(properties = "ledger.risk.enabled=true")
 class RandomizedTest extends IntegrationTest {
 	private static final int GROUPS = 8;
 	private static final int STEPS = 150;

@@ -62,6 +62,15 @@ public class Integrity {
 				JOIN events original ON original.seq = o.event_seq
 				GROUP BY t.refunds_id, original.payload
 				HAVING sum((refund.payload ->> 'amount')::bigint) > (original.payload ->> 'amount')::bigint""");
+		report(problems, "Risk check event %s does not match the risk_checks table", """
+				SELECT coalesce(e.seq, r.event_seq)::text
+				FROM (SELECT * FROM events WHERE type = 'RiskChecked') e
+				FULL JOIN risk_checks r ON r.event_seq = e.seq
+				WHERE e.seq IS NULL OR r.id IS NULL OR r.id::text <> e.payload ->> 'checkId'
+				   OR r.payer_account_id::text <> e.payload ->> 'payerAccountId'
+				   OR r.receiver_account_id::text <> e.payload ->> 'receiverAccountId'
+				   OR r.amount <> (e.payload ->> 'amount')::bigint OR r.decision <> e.payload ->> 'decision'
+				   OR r.score <> (e.payload ->> 'score')::int OR r.scorer_version <> e.payload ->> 'scorerVersion'""");
 		report(problems, "Event %s was added to a closed period", """
 				SELECT e.seq::text FROM events e
 				JOIN period_closes p ON e.seq > p.event_seq

@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
  * so a crash leaves all of it or none of it. Callers lock accounts, check their own rules, then record.
  */
 @Component
-@Transactional(propagation = Propagation.MANDATORY)
+@Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RiskBlocked.class)
 class Journal {
 	private static final String ACCOUNT = """
 			SELECT a.id, a.kind, a.currency, b.status, a.owner_id, b.balance, b.held, b.min_balance
@@ -66,7 +66,8 @@ class Journal {
 
 	/**
 	 * Runs the work at most once per key. A concurrent duplicate blocks on the primary key until the
-	 * first request commits. A rejected request rolls the key back too, so a retry is checked again.
+	 * first request commits. A rejected request rolls the key back too, so a retry is checked again. A risk
+	 * block is the exception: it commits, and a retry gets the same block.
 	 */
 	String once(Client caller, String key, List<?> request, Supplier<?> work) {
 		byte[] hash = Hash.sha256(json.writeValueAsString(request));
@@ -74,16 +75,33 @@ class Journal {
 				INSERT INTO idempotency_keys (client_id, key, request_hash) VALUES (?, ?, ?)
 				ON CONFLICT DO NOTHING""").params(caller.id(), key, hash).update();
 		if (inserted == 0) {
-			var saved = db.sql("SELECT request_hash, response FROM idempotency_keys WHERE client_id = ? AND key = ?")
+			record Saved(byte[] requestHash, String response, Integer responseStatus) {
+			}
+			var saved = db.sql("""
+					SELECT request_hash, response, response_status FROM idempotency_keys
+					WHERE client_id = ? AND key = ?""")
 				.params(caller.id(), key)
-				.query((rs, n) -> Map.entry(rs.getBytes(1), rs.getString(2)))
+				.query(Saved.class)
 				.single();
-			if (!Arrays.equals(saved.getKey(), hash)) {
+			if (!Arrays.equals(saved.requestHash(), hash)) {
 				throw rejected("Idempotency-Key was already used for a different request");
 			}
-			return saved.getValue();
+			if (saved.responseStatus() != null && saved.responseStatus() == RiskBlocked.STATUS) {
+				throw new RiskBlocked(json.readValue(saved.response(), RiskBlocked.Block.class));
+			}
+			return saved.response();
 		}
-		String response = json.writeValueAsString(work.get());
+		Object result;
+		try {
+			result = work.get();
+		}
+		catch (RiskBlocked e) {
+			db.sql("UPDATE idempotency_keys SET response = ?, response_status = ? WHERE client_id = ? AND key = ?")
+				.params(json.writeValueAsString(e.block()), RiskBlocked.STATUS, caller.id(), key)
+				.update();
+			throw e;
+		}
+		String response = json.writeValueAsString(result);
 		db.sql("UPDATE idempotency_keys SET response = ? WHERE client_id = ? AND key = ?")
 			.params(response, caller.id(), key)
 			.update();

@@ -19,6 +19,7 @@ import dev.eventstore.ledger.domain.Direction;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountOpened;
 import dev.eventstore.ledger.domain.LedgerEvent.AccountStatusChanged;
 import dev.eventstore.ledger.domain.LedgerEvent.FundsDeposited;
+import dev.eventstore.ledger.domain.LedgerEvent.RiskChecked;
 import dev.eventstore.ledger.domain.LedgerEvent.TransferPosted;
 import dev.eventstore.ledger.store.Journal.Account;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,11 +36,13 @@ public class Ledger {
 
 	private final JdbcClient db;
 	private final Journal journal;
+	private final RiskCheck risk;
 	private final int merchantFeeBps;
 
-	Ledger(JdbcClient db, Journal journal, @Value("${ledger.merchant-fee-bps}") int merchantFeeBps) {
+	Ledger(JdbcClient db, Journal journal, RiskCheck risk, @Value("${ledger.merchant-fee-bps}") int merchantFeeBps) {
 		this.db = db;
 		this.journal = journal;
+		this.risk = risk;
 		this.merchantFeeBps = merchantFeeBps;
 	}
 
@@ -130,13 +133,24 @@ public class Ledger {
 		});
 	}
 
+	/** A customer's own payment, scored by the risk check first. */
+	@Transactional(noRollbackFor = RiskBlocked.class)
 	public String transfer(Client caller, String key, UUID from, UUID to, long amount) {
+		return transfer(caller, key, from, to, amount, true);
+	}
+
+	/** Without the risk check for a standing order: its owner authorised it in advance. */
+	@Transactional(noRollbackFor = RiskBlocked.class)
+	String transfer(Client caller, String key, UUID from, UUID to, long amount, boolean riskCheck) {
 		return journal.once(caller, key, List.of("transfer", from, to, amount), () -> {
 			Account target = receiverFor(caller, from, to);
+			UUID transactionId = UUID.randomUUID();
+			RiskChecked risk = riskCheck
+					? this.risk.check(caller, RiskChecked.Subject.TRANSFER, transactionId, from, target, amount) : null;
 			var accounts = journal.lock(from, to);
 			accounts.get(from).requireActive();
-			return journal.post(caller, new TransferPosted(UUID.randomUUID(), from, to, feeAccount(target),
-					target.currency(), amount, feeBps(target)), accounts, null);
+			return journal.post(caller, new TransferPosted(transactionId, from, to, feeAccount(target),
+					target.currency(), amount, feeBps(target)), accounts, null).withRisk(risk);
 		});
 	}
 

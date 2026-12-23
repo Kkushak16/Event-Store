@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=event-store-load
 export MSYS_NO_PATHCONV=1 # Git Bash would rewrite container paths
 export LEDGER_RATE_LIMIT=0 # one key sends 1,000 payments at once here
+export LEDGER_RISK=false # it would block those as card testing, and results must stay comparable
 NAME=${1:?races, traffic, ramp, kill-db or kill-app}
 KEY=${LEDGER_OPERATOR_KEY:-local-operator-key}
 CONFIRMED=docs/results/confirmed.log
