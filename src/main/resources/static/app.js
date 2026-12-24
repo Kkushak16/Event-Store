@@ -424,7 +424,7 @@ async function attack() {
   };
   return [
     h('section.band', null, h('h1', null, 'Try to create or lose money'),
-      h('p', null, 'These attacks are real. The first two come from your browser. The others change the database itself, and the change is undone after the check.'),
+      h('p', null, 'These attacks are real. The first three come from your browser. The others change the database itself, and the change is undone after the check.'),
       h('div.cols', null,
       card('Spend the same money 40 times', 'Your money is enough for 10 payments. This sends 40 at once.', 'Send 40 payments', async () => {
         const available = await balance(you);
@@ -435,12 +435,14 @@ async function attack() {
         const results = await Promise.allSettled(Array.from({ length: 40 }, () => pay(you, friend, part)));
         const ok = results.filter((r) => r.status === 'fulfilled').length;
         const refused = results.filter((r) => r.reason?.status === 422).length;
-        const other = results.find((r) => r.reason && r.reason.message !== 'Insufficient funds');
+        const blocked = results.filter((r) => r.reason?.data?.type === 'urn:event-store:risk-blocked').length;
+        const other = results.find((r) => r.reason && r.reason.message !== 'Insufficient funds' && r.reason.data?.type !== 'urn:event-store:risk-blocked');
         let left;
         try { left = await balance(you); } finally { if (ok) await pay(friend, you, part * BigInt(ok)); }
         if (other) return [bar(ok, 40 - ok), h('p', null, `${ok} accepted. The others were refused for another reason: ${other.reason.message}.`), await checkBooks()];
         return [bar(ok, 40 - ok), h('p', null, `${ok} accepted, ${refused} refused. ${money(left)} was left, and never less than zero. Your friend has paid you back.`),
-          ok !== fits && h('p.error', null, `Expected exactly ${fits} accepted payments.`), await checkBooks()];
+          blocked > 0 && h('p', null, `The risk check blocked ${blocked} of the refused payments : many payments from one wallet within 10 minutes look like card testing.`),
+          ok !== fits && !blocked && h('p.error', null, `Expected exactly ${fits} accepted payments.`), await checkBooks()];
       }),
       card('Send one payment 50 times', 'Like pressing Pay again and again on a bad connection. All copies have the same Idempotency-Key.', 'Send 50 copies', async () => {
         const before = await balance(you);
@@ -449,6 +451,29 @@ async function attack() {
         const different = new Set(results.map((r) => r.transactionId)).size;
         return [h('p', null, `50 answers, ${different} payment. ${money(before - await balance(you))} left your wallet.`),
           different !== 1 && h('p.error', null, 'Expected exactly one payment.'), await checkBooks()];
+      }),
+      card('Empty your wallet to a stranger', 'What a thief does with a stolen login: send everything to an account opened minutes ago. Your friend opens that account. The risk check scores the payment before any money moves.', 'Send everything', async () => {
+        const available = await balance(you);
+        if (available < 1n) throw new Error('There is no money in your wallet. Open the Friend page and pay yourself back first.');
+        const stranger = { apiKey: friend.apiKey, accountId: (await post(friend, '/v1/accounts', { kind: 'WALLET', currency: 'INR' })).accountId };
+        const scored = (risk) => h('p', null, `Score ${risk.score} of 1000. Reasons: ${risk.reasons.map((r) => r.toLowerCase().replaceAll('_', ' ')).join(', ') || 'none'}.`);
+        let r;
+        try {
+          r = await pay(you, stranger, available);
+        } catch (e) {
+          if (e.data?.type !== 'urn:event-store:risk-blocked') throw e;
+          return [h('p.verdict', null, 'Blocked'), scored(e.data), h('p', null, `Nothing moved: ${money(await balance(you))} is still yours.`), await checkBooks()];
+        }
+        if (r.holdId) {
+          // Held for review: reserved, not paid. The receiver may refuse it, which gives the money back.
+          await post(friend, `/v1/holds/${r.holdId}/void`);
+          return [h('p.verdict', null, 'Held for review'), scored(r.risk),
+            h('p', null, 'The money was reserved, not paid. An operator would approve or reject it within 24 hours. Your friend refused it instead, so it is back in your wallet.'), await checkBooks()];
+        }
+        await pay(stranger, you, available);
+        return [h('p.verdict.fail', null, r.risk ? `Allowed with score ${r.risk.score}` : 'Not checked'),
+          !r.risk && h('p', null, 'The risk check is off on this server. Start it with LEDGER_RISK=true to see it stop this payment.'),
+          h('p', null, 'Your friend has paid you back.'), await checkBooks()];
       }),
       card('Edit history as the app', 'What a hacker could do after taking over this server’s database login.', 'Edit an event', tamper('EDIT_AS_APP')),
       card('Edit one entry as the database owner', 'The owner is allowed to change anything. The two sides no longer match.', 'Edit an entry', tamper('EDIT_ENTRY')),

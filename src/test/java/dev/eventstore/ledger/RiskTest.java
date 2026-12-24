@@ -148,6 +148,19 @@ class RiskTest extends IntegrationTest {
 	}
 
 	@Test
+	void theReceiverCanRefuseAHeldTransfer() {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 5_000);
+		String bob = newClient("CLIENT");
+		String hold = heldTransfer(alice, wallet, openAccount(bob, "WALLET", "INR")).text("holdId");
+
+		assertThat(post(bob, "/v1/holds/" + hold + "/void", "").status()).isEqualTo(201);
+
+		assertThat(balance(alice, wallet)).isEqualTo(5_000);
+		assertThat(get(alice, "/v1/accounts/" + wallet + "/balance").text("held")).isEqualTo("0");
+	}
+
+	@Test
 	void anApprovedHoldRequestIsCapturedByTheReceiverAsUsual() {
 		String alice = newClient("CLIENT");
 		String wallet = fundedWallet(alice, 5_000);

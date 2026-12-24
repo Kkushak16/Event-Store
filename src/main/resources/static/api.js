@@ -34,7 +34,8 @@ export function minor(text, currency = 'INR') {
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  /** data is the problem the server sent, such as the reasons for a risk block. */
+  constructor(status, message, data) { super(message); this.status = status; this.data = data; }
 }
 
 /**
@@ -62,7 +63,7 @@ export async function call(key, method, path, body, idempotencyKey = crypto.rand
     const text = await response.text();
     let data = text;
     try { data = text ? JSON.parse(text) : null; } catch { /* plain text, such as a CSV file */ }
-    if (!response.ok) throw new ApiError(response.status, data?.detail || `The server answered with status ${response.status}`);
+    if (!response.ok) throw new ApiError(response.status, data?.detail || `The server answered with status ${response.status}`, data);
     return data;
   }
 }

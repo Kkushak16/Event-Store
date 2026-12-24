@@ -34,6 +34,10 @@ The tests run two API instances against a real PostgreSQL database, and rebuild 
 | Two servers making the same repeated payment | Each date is paid once |
 | A webhook receiver that fails, or a server that dies while sending | The message is sent again, with the same ID |
 | A request with a misspelled field, such as `amuont` | Refused, instead of capturing the full amount |
+| A payment the risk check blocks, then sent again | Nothing moves; the retry gets the same block |
+| An 11th payment within 10 minutes | Blocked, with held payments counted too |
+| A risk scorer that hangs or throws | Abandoned after 50 ms; the rules decide and the event says so |
+| History replayed with the same risk scorer | Every decision comes out the same |
 
 Run them yourself. You need Java 21, Docker and Node 20 or later:
 
@@ -117,7 +121,8 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `GET /v1/accounts/{id}/statement.csv` | Owner, operator, auditor | The newest 10,000 entries for a spreadsheet |
 | `GET /v1/transactions/{id}` | Owner of an account in it, operator, auditor | Both sides of a transaction |
 | `GET /v1/transactions/{id}/receipt` | Owner of an account in it, operator, auditor | Signed proof of a transaction |
-| `POST /v1/forks` | Operator, auditor | Replay history with a different merchant fee |
+| `POST /v1/forks` | Operator, auditor | Replay history with a different merchant fee or risk scorer |
+| `POST /v1/risk/reviews/{holdId}/approve` or `/reject` | Operator | Decide on a payment the risk check held |
 | `GET /v1/integrity` | Operator, auditor | Check the whole ledger and all seals |
 | `GET /v1/reports/trial-balance` | Operator, auditor | Total debits and credits for each kind of account |
 | `POST`, `GET /v1/standing-orders`, `DELETE /v1/standing-orders/{id}` | Client | Repeated payments |
@@ -155,6 +160,34 @@ For one payment of ₹500.00, the merchant's line in the report looks like this,
 With a higher fee, a merchant may not have had enough money for a payment it really made. The fork leaves out that payment and everything that depends on it, such as its refund, and lists them as refused.
 
 The result shows what the rules would have produced, not how customers would have behaved. Payments that the ledger refused in reality are not events, so a fork cannot show that a lower fee would have let them through.
+
+## Risk check
+
+Before a payment or hold takes any lock, a scorer gives it a score from 0 to 1000 and names its reasons, such as a new receiver or many payments in 10 minutes. The decision is saved as a `RiskChecked` event with the inputs it was based on.
+
+| Decision | What happens |
+|---|---|
+| Allow | The payment goes through as usual: `201`. |
+| Review | A transfer becomes a hold for 24 hours: `202`. An operator approves it, which pays the receiver, or rejects it, which gives the money back. The receiver can also refuse it. |
+| Block | Nothing moves: `422` with the score and reasons. The block is saved with the `Idempotency-Key`, so a retry gets the same answer. |
+
+Three scorers are built in. Choose one with `LEDGER_RISK_SCORER`:
+
+- `rules-2`, the default: review from 500, block from 800.
+- `rules-1`: the same rules without the review band.
+- `linear-1`: logistic regression trained by [scripts/risk/train.py](scripts/risk/train.py) on synthetic payments. A test checks that Java gives exactly the scores the Python script gives.
+
+A scorer gets 50 ms (`LEDGER_RISK_TIMEOUT_MS`). If it is slower or fails, `rules-2` decides and the event records the fallback. Grafana shows the decisions and the scoring time.
+
+A fork can replay every saved decision with another scorer. Replayed with the scorer that made them, the decisions must all come out the same; every integration test checks this.
+
+```bash
+# What would rules-1 have decided?
+curl localhost:8081/v1/forks -H "Authorization: Bearer local-operator-key" \
+  -H "Content-Type: application/json" -d '{"from":"2026-01-01T00:00:00Z","scorer":"rules-1"}'
+```
+
+The check is on in the tests and off in `docker compose`. Start it with `LEDGER_RISK=true docker compose up --build`, then try **Empty your wallet to a stranger** on the attack page.
 
 ## Why is my balance this number?
 
@@ -237,7 +270,10 @@ One database transaction does all of this:
 
 - All paid transfers in one currency update the same fee account, so those updates run one at a time. This is the first bottleneck found in the load tests.
 - The integrity check and forks replay every event, so they get slower as the ledger grows.
-- A fork can change one rule, the merchant fee.
+- A fork can change two rules: the merchant fee and the risk scorer.
+- `linear-1` learned from synthetic payments, not real fraud. Its scores show the method, not real accuracy.
+- A blocked payment never happens, so nobody learns whether it was really fraud.
+- Payments sent at the same moment do not see each other's risk checks until they commit, so a burst can get past the 10-minute count.
 - There is one signing key and no way to replace it yet.
 - Time travel and explanations add up every entry of the account, so they get slower for accounts with a long history.
 - Time travel covers balances, not held money.
