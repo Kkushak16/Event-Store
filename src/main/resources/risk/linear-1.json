@@ -1,0 +1,41 @@
+{
+  "version": "linear-1",
+  "trainedOn": "synthetic payments, seed 7, days 0-19, 400 a day",
+  "names": [
+    "ATTEMPTS_10_MINUTES",
+    "ATTEMPTS_24_HOURS",
+    "NEW_RECEIVER",
+    "NEW_RECEIVER_ACCOUNT",
+    "NEW_PAYER_ACCOUNT",
+    "SHARE_OF_BALANCE",
+    "AMOUNT_VS_USUAL",
+    "NO_PAYMENT_HISTORY"
+  ],
+  "bias": -4.5739502376258185,
+  "weights": [
+    3.1417340328726437,
+    -0.6341443346769342,
+    1.6719448361618077,
+    0.6828538560475791,
+    0.6797111517668727,
+    4.151343441890255,
+    0.16831822760994566,
+    0.7685984942713505
+  ],
+  "evaluation": {
+    "on": "days 20-29",
+    "reviewOrBlock": {
+      "stopped": 163,
+      "precision": 0.736,
+      "recall": 0.992
+    },
+    "block": {
+      "stopped": 105,
+      "precision": 0.99,
+      "recall": 0.86
+    },
+    "recall card testing": 0.974,
+    "recall account takeover": 1.0,
+    "recall mule": 1.0
+  }
+}

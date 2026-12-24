@@ -1,0 +1,962 @@
+[
+  {
+    "features": {
+      "amount": 116381,
+      "available": 910285,
+      "payerAgeMinutes": 927659,
+      "receiverAgeMinutes": 142349,
+      "attempts10m": 2,
+      "attemptTotal10m": 232762,
+      "attempts24h": 7,
+      "attemptTotal24h": 814667,
+      "newReceiver": false,
+      "median30d": 83734
+    },
+    "score": 135,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 19420,
+      "available": 154941,
+      "payerAgeMinutes": 392353,
+      "receiverAgeMinutes": 506287,
+      "attempts10m": 1,
+      "attemptTotal10m": 19420,
+      "attempts24h": 7,
+      "attemptTotal24h": 135940,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 81,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 26900,
+      "available": 634563,
+      "payerAgeMinutes": 1187666,
+      "receiverAgeMinutes": 177991,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 5,
+      "attemptTotal24h": 134500,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 8,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 64277,
+      "available": 799873,
+      "payerAgeMinutes": 599208,
+      "receiverAgeMinutes": 1265142,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 257108,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 11,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 53981,
+      "available": 1857543,
+      "payerAgeMinutes": 1163625,
+      "receiverAgeMinutes": 1026798,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 215924,
+      "newReceiver": true,
+      "median30d": 46083
+    },
+    "score": 22,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 38459,
+      "available": 306894,
+      "payerAgeMinutes": 311488,
+      "receiverAgeMinutes": 866817,
+      "attempts10m": 2,
+      "attemptTotal10m": 76918,
+      "attempts24h": 6,
+      "attemptTotal24h": 230754,
+      "newReceiver": false,
+      "median30d": 32573
+    },
+    "score": 141,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 10657,
+      "available": 292798,
+      "payerAgeMinutes": 1267119,
+      "receiverAgeMinutes": 1288870,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 5,
+      "attemptTotal24h": 53285,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 8,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 86100,
+      "available": 2268806,
+      "payerAgeMinutes": 500687,
+      "receiverAgeMinutes": 1119526,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 344400,
+      "newReceiver": true,
+      "median30d": 43925
+    },
+    "score": 25,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 34941,
+      "available": 225010,
+      "payerAgeMinutes": 1078938,
+      "receiverAgeMinutes": 1028377,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 0,
+      "attemptTotal24h": 0,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 41,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 49448,
+      "available": 1430780,
+      "payerAgeMinutes": 1221480,
+      "receiverAgeMinutes": 406999,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 6,
+      "attemptTotal24h": 296688,
+      "newReceiver": false,
+      "median30d": 51078
+    },
+    "score": 3,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 311246,
+      "available": 1491219,
+      "payerAgeMinutes": 198941,
+      "receiverAgeMinutes": 513619,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 3,
+      "attemptTotal24h": 933738,
+      "newReceiver": true,
+      "median30d": 144148
+    },
+    "score": 58,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 34468,
+      "available": 256478,
+      "payerAgeMinutes": 1062592,
+      "receiverAgeMinutes": 888473,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 34468,
+      "newReceiver": false,
+      "median30d": 37805
+    },
+    "score": 11,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 92157,
+      "available": 1645514,
+      "payerAgeMinutes": 852301,
+      "receiverAgeMinutes": 831017,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 5,
+      "attemptTotal24h": 460785,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 9,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 25135,
+      "available": 86114,
+      "payerAgeMinutes": 784993,
+      "receiverAgeMinutes": 666209,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 25135,
+      "newReceiver": false,
+      "median30d": 32550
+    },
+    "score": 21,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 179570,
+      "available": 6019219,
+      "payerAgeMinutes": 290791,
+      "receiverAgeMinutes": 754004,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 718280,
+      "newReceiver": true,
+      "median30d": 201603
+    },
+    "score": 21,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 109719,
+      "available": 146058,
+      "payerAgeMinutes": 2691,
+      "receiverAgeMinutes": 33946,
+      "attempts10m": 2,
+      "attemptTotal10m": 219438,
+      "attempts24h": 4,
+      "attemptTotal24h": 438876,
+      "newReceiver": true,
+      "median30d": 0
+    },
+    "score": 968,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 17031,
+      "available": 93124,
+      "payerAgeMinutes": 708310,
+      "receiverAgeMinutes": 1190595,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 6,
+      "attemptTotal24h": 102186,
+      "newReceiver": true,
+      "median30d": 23017
+    },
+    "score": 31,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 539514,
+      "available": 13837275,
+      "payerAgeMinutes": 253233,
+      "receiverAgeMinutes": 617382,
+      "attempts10m": 1,
+      "attemptTotal10m": 539514,
+      "attempts24h": 2,
+      "attemptTotal24h": 1079028,
+      "newReceiver": false,
+      "median30d": 201458
+    },
+    "score": 59,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 56130,
+      "available": 616741,
+      "payerAgeMinutes": 83,
+      "receiverAgeMinutes": 1242850,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 5,
+      "attemptTotal24h": 280650,
+      "newReceiver": false,
+      "median30d": 64824
+    },
+    "score": 9,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 154375,
+      "available": 5089311,
+      "payerAgeMinutes": 285176,
+      "receiverAgeMinutes": 792161,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 2,
+      "attemptTotal24h": 308750,
+      "newReceiver": false,
+      "median30d": 97564
+    },
+    "score": 6,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 10577,
+      "available": 94572,
+      "payerAgeMinutes": 400810,
+      "receiverAgeMinutes": 1052581,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 0,
+      "attemptTotal24h": 0,
+      "newReceiver": false,
+      "median30d": 21844
+    },
+    "score": 14,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 20425,
+      "available": 728204,
+      "payerAgeMinutes": 334623,
+      "receiverAgeMinutes": 840960,
+      "attempts10m": 2,
+      "attemptTotal10m": 40850,
+      "attempts24h": 2,
+      "attemptTotal24h": 40850,
+      "newReceiver": false,
+      "median30d": 56206
+    },
+    "score": 133,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 300098,
+      "available": 1656555,
+      "payerAgeMinutes": 1110720,
+      "receiverAgeMinutes": 1067294,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 3,
+      "attemptTotal24h": 900294,
+      "newReceiver": false,
+      "median30d": 118879
+    },
+    "score": 11,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 36492,
+      "available": 1394055,
+      "payerAgeMinutes": 917371,
+      "receiverAgeMinutes": 1078609,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 145968,
+      "newReceiver": false,
+      "median30d": 53101
+    },
+    "score": 4,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 59672,
+      "available": 176005,
+      "payerAgeMinutes": 1145680,
+      "receiverAgeMinutes": 270990,
+      "attempts10m": 1,
+      "attemptTotal10m": 59672,
+      "attempts24h": 6,
+      "attemptTotal24h": 358032,
+      "newReceiver": false,
+      "median30d": 50105
+    },
+    "score": 100,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 27841,
+      "available": 149878,
+      "payerAgeMinutes": 873,
+      "receiverAgeMinutes": 940767,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 27841,
+      "newReceiver": false,
+      "median30d": 40782
+    },
+    "score": 26,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 9613,
+      "available": 130969,
+      "payerAgeMinutes": 922370,
+      "receiverAgeMinutes": 207384,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 9613,
+      "newReceiver": true,
+      "median30d": 18794
+    },
+    "score": 41,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 35559,
+      "available": 1191452,
+      "payerAgeMinutes": 112853,
+      "receiverAgeMinutes": 127973,
+      "attempts10m": 2,
+      "attemptTotal10m": 71118,
+      "attempts24h": 4,
+      "attemptTotal24h": 142236,
+      "newReceiver": false,
+      "median30d": 31843
+    },
+    "score": 119,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 15842,
+      "available": 270738,
+      "payerAgeMinutes": 464403,
+      "receiverAgeMinutes": 883378,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 0,
+      "attemptTotal24h": 0,
+      "newReceiver": true,
+      "median30d": 34744
+    },
+    "score": 58,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 26954,
+      "available": 760152,
+      "payerAgeMinutes": 585200,
+      "receiverAgeMinutes": 652902,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 6,
+      "attemptTotal24h": 161724,
+      "newReceiver": false,
+      "median30d": 89701
+    },
+    "score": 3,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 30908,
+      "available": 664843,
+      "payerAgeMinutes": 906777,
+      "receiverAgeMinutes": 564871,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 30908,
+      "newReceiver": true,
+      "median30d": 0
+    },
+    "score": 85,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 19258,
+      "available": 589438,
+      "payerAgeMinutes": 344345,
+      "receiverAgeMinutes": 678063,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 19258,
+      "newReceiver": false,
+      "median30d": 29916
+    },
+    "score": 7,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 65154,
+      "available": 1073629,
+      "payerAgeMinutes": 1117056,
+      "receiverAgeMinutes": 80286,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 5,
+      "attemptTotal24h": 325770,
+      "newReceiver": false,
+      "median30d": 47405
+    },
+    "score": 4,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 11974,
+      "available": 466359,
+      "payerAgeMinutes": 451261,
+      "receiverAgeMinutes": 632333,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 47896,
+      "newReceiver": false,
+      "median30d": 0
+    },
+    "score": 9,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 11777,
+      "available": 189920,
+      "payerAgeMinutes": 689,
+      "receiverAgeMinutes": 1275251,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 3,
+      "attemptTotal24h": 35331,
+      "newReceiver": false,
+      "median30d": 14247
+    },
+    "score": 10,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 85736,
+      "available": 1869245,
+      "payerAgeMinutes": 682065,
+      "receiverAgeMinutes": 631948,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 2,
+      "attemptTotal24h": 171472,
+      "newReceiver": false,
+      "median30d": 45820
+    },
+    "score": 7,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 31301,
+      "available": 119383,
+      "payerAgeMinutes": 496722,
+      "receiverAgeMinutes": 978047,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 2,
+      "attemptTotal24h": 62602,
+      "newReceiver": true,
+      "median30d": 22652
+    },
+    "score": 79,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 31717,
+      "available": 704332,
+      "payerAgeMinutes": 1234531,
+      "receiverAgeMinutes": 724038,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 0,
+      "attemptTotal24h": 0,
+      "newReceiver": false,
+      "median30d": 39537
+    },
+    "score": 12,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 6571,
+      "available": 245873,
+      "payerAgeMinutes": 55320,
+      "receiverAgeMinutes": 1011275,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 3,
+      "attemptTotal24h": 19713,
+      "newReceiver": true,
+      "median30d": 0
+    },
+    "score": 52,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 27788,
+      "available": 129155,
+      "payerAgeMinutes": 1110898,
+      "receiverAgeMinutes": 351545,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 4,
+      "attemptTotal24h": 111152,
+      "newReceiver": false,
+      "median30d": 64378
+    },
+    "score": 8,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 109719,
+      "available": 146058,
+      "payerAgeMinutes": 2691,
+      "receiverAgeMinutes": 33946,
+      "attempts10m": 2,
+      "attemptTotal10m": 219438,
+      "attempts24h": 4,
+      "attemptTotal24h": 438876,
+      "newReceiver": true,
+      "median30d": 0
+    },
+    "score": 968,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 634874,
+      "available": 888381,
+      "payerAgeMinutes": 4283,
+      "receiverAgeMinutes": 9816,
+      "attempts10m": 1,
+      "attemptTotal10m": 634874,
+      "attempts24h": 2,
+      "attemptTotal24h": 1269748,
+      "newReceiver": true,
+      "median30d": 19363
+    },
+    "score": 894,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 1050,
+      "available": 461496,
+      "payerAgeMinutes": 979363,
+      "receiverAgeMinutes": 539899,
+      "attempts10m": 17,
+      "attemptTotal10m": 17850,
+      "attempts24h": 35,
+      "attemptTotal24h": 36750,
+      "newReceiver": true,
+      "median30d": 26300
+    },
+    "score": 967,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 186510,
+      "available": 218306,
+      "payerAgeMinutes": 837110,
+      "receiverAgeMinutes": 110,
+      "attempts10m": 1,
+      "attemptTotal10m": 186510,
+      "attempts24h": 1,
+      "attemptTotal24h": 186510,
+      "newReceiver": true,
+      "median30d": 6624
+    },
+    "score": 950,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 2383236,
+      "available": 2542716,
+      "payerAgeMinutes": 744437,
+      "receiverAgeMinutes": 3866,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 3,
+      "attemptTotal24h": 7149708,
+      "newReceiver": true,
+      "median30d": 61657
+    },
+    "score": 674,
+    "decision": "REVIEW"
+  },
+  {
+    "features": {
+      "amount": 1501720,
+      "available": 1578303,
+      "payerAgeMinutes": 917,
+      "receiverAgeMinutes": 38988,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 1501720,
+      "newReceiver": true,
+      "median30d": 42340
+    },
+    "score": 869,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 86091,
+      "available": 96070,
+      "payerAgeMinutes": 2347,
+      "receiverAgeMinutes": 29464,
+      "attempts10m": 2,
+      "attemptTotal10m": 172182,
+      "attempts24h": 6,
+      "attemptTotal24h": 516546,
+      "newReceiver": true,
+      "median30d": 107689
+    },
+    "score": 952,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 1668874,
+      "available": 1801145,
+      "payerAgeMinutes": 2015,
+      "receiverAgeMinutes": 22018,
+      "attempts10m": 1,
+      "attemptTotal10m": 1668874,
+      "attempts24h": 2,
+      "attemptTotal24h": 3337748,
+      "newReceiver": true,
+      "median30d": 0
+    },
+    "score": 961,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 5360234,
+      "available": 6174769,
+      "payerAgeMinutes": 679434,
+      "receiverAgeMinutes": 7693,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 1,
+      "attemptTotal24h": 5360234,
+      "newReceiver": true,
+      "median30d": 106900
+    },
+    "score": 715,
+    "decision": "REVIEW"
+  },
+  {
+    "features": {
+      "amount": 286,
+      "available": 2655773,
+      "payerAgeMinutes": 929956,
+      "receiverAgeMinutes": 972163,
+      "attempts10m": 37,
+      "attemptTotal10m": 10582,
+      "attempts24h": 49,
+      "attemptTotal24h": 14014,
+      "newReceiver": true,
+      "median30d": 21695
+    },
+    "score": 995,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 878,
+      "available": 2714807,
+      "payerAgeMinutes": 525338,
+      "receiverAgeMinutes": 619425,
+      "attempts10m": 7,
+      "attemptTotal10m": 6146,
+      "attempts24h": 15,
+      "attemptTotal24h": 13170,
+      "newReceiver": false,
+      "median30d": 53837
+    },
+    "score": 380,
+    "decision": "ALLOW"
+  },
+  {
+    "features": {
+      "amount": 1434279,
+      "available": 1679939,
+      "payerAgeMinutes": 3110,
+      "receiverAgeMinutes": 42720,
+      "attempts10m": 1,
+      "attemptTotal10m": 1434279,
+      "attempts24h": 1,
+      "attemptTotal24h": 1434279,
+      "newReceiver": true,
+      "median30d": 38226
+    },
+    "score": 952,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 2562376,
+      "available": 2668837,
+      "payerAgeMinutes": 888243,
+      "receiverAgeMinutes": 22,
+      "attempts10m": 1,
+      "attemptTotal10m": 2562376,
+      "attempts24h": 1,
+      "attemptTotal24h": 2562376,
+      "newReceiver": true,
+      "median30d": 50795
+    },
+    "score": 985,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 520484,
+      "available": 715284,
+      "payerAgeMinutes": 3150,
+      "receiverAgeMinutes": 30827,
+      "attempts10m": 3,
+      "attemptTotal10m": 1561452,
+      "attempts24h": 3,
+      "attemptTotal24h": 1561452,
+      "newReceiver": true,
+      "median30d": 70981
+    },
+    "score": 981,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 6256436,
+      "available": 7332561,
+      "payerAgeMinutes": 1056080,
+      "receiverAgeMinutes": 32,
+      "attempts10m": 2,
+      "attemptTotal10m": 12512872,
+      "attempts24h": 4,
+      "attemptTotal24h": 25025744,
+      "newReceiver": true,
+      "median30d": 296047
+    },
+    "score": 986,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 1959,
+      "available": 4091566,
+      "payerAgeMinutes": 549534,
+      "receiverAgeMinutes": 644010,
+      "attempts10m": 27,
+      "attemptTotal10m": 52893,
+      "attempts24h": 42,
+      "attemptTotal24h": 82278,
+      "newReceiver": false,
+      "median30d": 69206
+    },
+    "score": 948,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 1157304,
+      "available": 1277071,
+      "payerAgeMinutes": 398605,
+      "receiverAgeMinutes": 55,
+      "attempts10m": 1,
+      "attemptTotal10m": 1157304,
+      "attempts24h": 2,
+      "attemptTotal24h": 2314608,
+      "newReceiver": true,
+      "median30d": 25413
+    },
+    "score": 975,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 3360924,
+      "available": 3618580,
+      "payerAgeMinutes": 981087,
+      "receiverAgeMinutes": 10012,
+      "attempts10m": 0,
+      "attemptTotal10m": 0,
+      "attempts24h": 2,
+      "attemptTotal24h": 6721848,
+      "newReceiver": true,
+      "median30d": 113057
+    },
+    "score": 696,
+    "decision": "REVIEW"
+  },
+  {
+    "features": {
+      "amount": 1359,
+      "available": 3907031,
+      "payerAgeMinutes": 1031776,
+      "receiverAgeMinutes": 1128334,
+      "attempts10m": 24,
+      "attemptTotal10m": 32616,
+      "attempts24h": 38,
+      "attemptTotal24h": 51642,
+      "newReceiver": true,
+      "median30d": 43597
+    },
+    "score": 987,
+    "decision": "BLOCK"
+  },
+  {
+    "features": {
+      "amount": 2449362,
+      "available": 3229806,
+      "payerAgeMinutes": 1795,
+      "receiverAgeMinutes": 9881,
+      "attempts10m": 2,
+      "attemptTotal10m": 4898724,
+      "attempts24h": 4,
+      "attemptTotal24h": 9797448,
+      "newReceiver": true,
+      "median30d": 109434
+    },
+    "score": 961,
+    "decision": "BLOCK"
+  }
+]

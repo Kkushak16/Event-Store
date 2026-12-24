@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -22,7 +21,6 @@ import dev.eventstore.ledger.domain.Fork;
 import dev.eventstore.ledger.domain.LedgerEvent.RiskChecked;
 import dev.eventstore.ledger.domain.RiskScorer;
 import dev.eventstore.ledger.domain.RiskScorer.Decision;
-import dev.eventstore.ledger.domain.RulesScorer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -34,9 +32,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class Forks {
 	private static final int LISTED = 100;
-	/** Scorers a fork can replay with. Each version always gives the same answers. */
-	private static final Map<String, RiskScorer> SCORERS = Map.of("rules-1", RulesScorer.RULES_1, "rules-2",
-			new RulesScorer());
 
 	private final JdbcClient db;
 	private final JsonMapper json;
@@ -92,9 +87,10 @@ public class Forks {
 	public ForkReport fork(Instant from, Integer merchantFeeBps, String scorer) {
 		RiskScorer replayScorer = null;
 		if (scorer != null) {
-			replayScorer = SCORERS.get(scorer);
+			replayScorer = RiskScorers.ALL.get(scorer);
 			if (replayScorer == null) {
-				throw new ResponseStatusException(BAD_REQUEST, "Unknown scorer, known: " + new TreeSet<>(SCORERS.keySet()));
+				throw new ResponseStatusException(BAD_REQUEST,
+						"Unknown scorer, known: " + new TreeSet<>(RiskScorers.ALL.keySet()));
 			}
 		}
 		var fork = new Fork(from, merchantFeeBps);

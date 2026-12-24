@@ -27,6 +27,7 @@ x-api: &api
     LEDGER_RATE_LIMIT: ${LEDGER_RATE_LIMIT:-50}
     # Off for now: the website's attack sends 40 payments at once, which the check blocks as card testing.
     LEDGER_RISK: ${LEDGER_RISK:-false}
+    LEDGER_RISK_SCORER: ${LEDGER_RISK_SCORER:-rules-2}
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 
 services:

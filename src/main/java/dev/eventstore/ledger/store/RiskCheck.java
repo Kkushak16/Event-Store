@@ -75,11 +75,13 @@ class RiskCheck {
 	private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
 	RiskCheck(JdbcClient db, Journal journal, @Value("${ledger.risk.enabled}") boolean enabled,
-			@Value("${ledger.risk.timeout-ms}") long timeoutMs, ObjectProvider<RiskScorer> scorer, MeterRegistry meters) {
+			@Value("${ledger.risk.timeout-ms}") long timeoutMs, @Value("${ledger.risk.scorer}") String version,
+			ObjectProvider<RiskScorer> scorer, MeterRegistry meters) {
 		this.db = db;
 		this.journal = journal;
 		this.enabled = enabled;
-		this.scorer = scorer.getIfAvailable(() -> FALLBACK);
+		// A scorer bean, as tests plug in, wins over the setting.
+		this.scorer = scorer.getIfAvailable(() -> RiskScorers.get(version));
 		this.timeout = Duration.ofMillis(timeoutMs);
 		this.meters = meters;
 		this.scoring = Timer.builder("ledger.risk.scoring")

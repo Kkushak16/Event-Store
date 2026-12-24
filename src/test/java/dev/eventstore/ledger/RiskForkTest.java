@@ -72,6 +72,19 @@ class RiskForkTest extends IntegrationTest {
 	}
 
 	@Test
+	void theTrainedScorerCanReplayEveryDecision() {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 100_000);
+		assertThat(post(alice, "/v1/transfers", transfer(wallet, openAccount(newClient("CLIENT"), "WALLET", "INR"), "1000"))
+			.status()).isEqualTo(201);
+
+		JsonNode replay = fork("linear-1");
+
+		assertThat(replay.get("scorer").asString()).isEqualTo("linear-1");
+		assertThat(replay.get("checksReplayed").asLong()).isPositive();
+	}
+
+	@Test
 	void anUnknownScorerIsRefused() {
 		assertThat(post(OPERATOR, "/v1/forks", "{\"from\":\"2000-01-01T00:00:00Z\",\"scorer\":\"magic-9\"}").status())
 			.isEqualTo(400);
