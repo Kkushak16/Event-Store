@@ -456,7 +456,7 @@ async function attack() {
         const available = await balance(you);
         if (available < 1n) throw new Error('There is no money in your wallet. Open the Friend page and pay yourself back first.');
         const stranger = { apiKey: friend.apiKey, accountId: (await post(friend, '/v1/accounts', { kind: 'WALLET', currency: 'INR' })).accountId };
-        const scored = (risk) => h('p', null, `Score ${risk.score} of 1000. Reasons: ${risk.reasons.map((r) => r.toLowerCase().replaceAll('_', ' ')).join(', ') || 'none'}.`);
+        const scored = (risk) => h('p', null, riskText(risk));
         let r;
         try {
           r = await pay(you, stranger, available);
@@ -529,11 +529,13 @@ async function proof() {
       checks))];
 }
 
+const riskText = (risk) => `Score ${risk.score} of 1000. Reasons: ${risk.reasons.map((r) => r.toLowerCase().replaceAll('_', ' ')).join(', ') || 'none'}.`;
+
 async function staff() {
   const keys = session.operatorKeys ?? [];
   const me = { apiKey: keys[operator] ?? session.auditorKey };
   const can = keys.length > 0;
-  const [trial, accounts, waiting] = await Promise.all([get(me, '/v1/reports/trial-balance'), get(me, '/v1/accounts'), get(me, '/v1/adjustments')]);
+  const [trial, accounts, waiting, reviews] = await Promise.all([get(me, '/v1/reports/trial-balance'), get(me, '/v1/accounts'), get(me, '/v1/adjustments'), get(me, '/v1/risk/reviews')]);
   const customers = accounts.filter((a) => ['WALLET', 'MERCHANT'].includes(a.kind));
   const label = (a) => `${nameOf(a.accountId) ?? short(a.accountId)} · ${KINDS[a.kind]} · ${money(a.balance, a.currency)}${a.status === 'ACTIVE' ? '' : ` · ${a.status.toLowerCase()}`}`;
   // The server puts the newest change first. A fixed order stops the chosen account from changing after each action.
@@ -558,6 +560,13 @@ async function staff() {
         h('span.what', null, `${a.direction === 'CREDIT' ? 'Give to' : 'Take from'} ${nameOf(a.accountId) ?? short(a.accountId)}: ${a.reason}`), h('span.amount.num', null, money(a.amount)),
         can && h('div.row', null, button('Approve', async () => { await post(me, `/v1/adjustments/${a.adjustmentId}/approve`); await done('Approved'); }),
           button('Reject', async () => { await post(me, `/v1/adjustments/${a.adjustmentId}/reject`); await done('Rejected'); }, '.plain'))))) : h('p.soft', null, 'None.')),
+    h('section.band', null, h('h2', null, 'Payments held by the risk check'),
+      h('p', null, 'Approving pays a held transfer, or lets the receiver take a held reservation. Rejecting gives the money back. Nobody deciding before it expires also gives it back.'),
+      reviews.length ? h('ul.list', null, reviews.map((r) => h('li', null,
+        h('span.what', null, `${r.subject === 'TRANSFER' ? 'Payment' : 'Reservation'} from ${nameOf(r.fromAccountId) ?? short(r.fromAccountId)} to ${nameOf(r.toAccountId) ?? short(r.toAccountId)}. ${riskText(r)} Expires ${new Date(r.expiresAt).toLocaleString()}.`),
+        h('span.amount.num', null, money(r.amount, r.currency)),
+        can && h('div.row', null, button('Approve', async () => { await post(me, `/v1/risk/reviews/${r.holdId}/approve`); await done('Approved'); }),
+          button('Reject', async () => { await post(me, `/v1/risk/reviews/${r.holdId}/reject`); await done('Rejected. The money is back.'); }, '.plain'))))) : h('p.soft', null, 'None.')),
     can && options.length > 0 && h('section.band', null, h('div.cols', null,
       h('div', null, h('h2', null, 'Add money'), form([choice('Account', 'accountId', options), amountField(), field('When it happened, if earlier', 'effectiveAt', { type: 'datetime-local' })], {
         'Add money': async (v) => { await post(me, '/v1/deposits', { accountId: v.accountId, amount: minor(v.amount, currencyOf(v.accountId)), effectiveAt: v.effectiveAt ? new Date(v.effectiveAt).toISOString() : null }); await done('Added'); } })),

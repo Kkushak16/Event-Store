@@ -2,10 +2,14 @@ package dev.eventstore.ledger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
 
 /** The other tests run with the risk check off. Only the first instance has it on, so this uses only that one. */
 @TestPropertySource(properties = "ledger.risk.enabled=true")
@@ -177,6 +181,115 @@ class RiskTest extends IntegrationTest {
 
 		assertThat(post(bob, "/v1/holds/" + hold + "/capture", "{}").status()).isEqualTo(201);
 		assertThat(balance(bob, fresh)).isEqualTo(5_000);
+	}
+
+	/** Pages through the review queue, oldest first, as an operator would. */
+	private JsonNode waitingReview(String hold) {
+		long after = 0;
+		while (true) {
+			JsonNode page = get(OPERATOR, "/v1/risk/reviews?after=" + after).body();
+			for (JsonNode review : page) {
+				if (review.get("holdId").asString().equals(hold)) {
+					return review;
+				}
+			}
+			if (page.size() < 50) {
+				return null;
+			}
+			after = page.get(page.size() - 1).get("seq").asLong();
+		}
+	}
+
+	@Test
+	void operatorsSeeTheReviewQueueAndEachAccountsDecisions() {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 5_000);
+		String fresh = openAccount(newClient("CLIENT"), "WALLET", "INR");
+		String hold = heldTransfer(alice, wallet, fresh).text("holdId");
+
+		JsonNode waiting = waitingReview(hold);
+		assertThat(waiting).isNotNull();
+		assertThat(waiting.get("subject").asString()).isEqualTo("TRANSFER");
+		assertThat(waiting.get("amount").asString()).isEqualTo("5000");
+		assertThat(waiting.get("score").asInt()).isEqualTo(600);
+		assertThat(waiting.get("reasons").toString()).contains("NEW_RECEIVER");
+		assertThat(get(alice, "/v1/risk/reviews").status()).isEqualTo(403);
+		assertThat(get(alice, "/v1/risk/checks?account=" + wallet).status()).isEqualTo(403);
+
+		JsonNode checks = get(newClient("AUDITOR"), "/v1/risk/checks?account=" + wallet).body();
+		assertThat(checks).hasSize(1);
+		assertThat(checks.get(0).get("decision").asString()).isEqualTo("REVIEW");
+		assertThat(checks.get(0).get("subjectId").asString()).isEqualTo(hold);
+		assertThat(checks.get(0).get("receiverAccountId").asString()).isEqualTo(fresh);
+
+		assertThat(post(OPERATOR, "/v1/risk/reviews/" + hold + "/reject", "").status()).isEqualTo(200);
+		assertThat(waitingReview(hold)).as("a decided review leaves the queue").isNull();
+	}
+
+	@Test
+	void anUnreviewedHoldExpiresAndGivesTheMoneyBack() throws Exception {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 5_000);
+		String fresh = openAccount(newClient("CLIENT"), "WALLET", "INR");
+		Response placed = post(alice, "/v1/holds", """
+				{"fromAccountId":"%s","toAccountId":"%s","amount":"5000","expiresInSeconds":1}""".formatted(wallet, fresh));
+		assertThat(placed.body().get("risk").get("decision").asString()).isEqualTo("REVIEW");
+		String path = "/v1/holds/" + placed.text("holdId");
+
+		waitUntil(() -> get(alice, path).text("status").equals("EXPIRED"));
+
+		assertThat(get(alice, "/v1/accounts/" + wallet + "/balance").text("held")).isEqualTo("0");
+		assertThat(balance(alice, wallet)).isEqualTo(5_000);
+		assertThat(waitingReview(placed.text("holdId"))).isNull();
+		assertThat(post(OPERATOR, "/v1/risk/reviews/" + placed.text("holdId") + "/approve", "").status())
+			.isEqualTo(422);
+	}
+
+	private String features(String checkId) {
+		return appDb.sql("SELECT e.payload ->> 'features' FROM risk_checks r JOIN events e ON e.seq = r.event_seq WHERE r.id = ?::uuid")
+			.param(checkId)
+			.query(String.class)
+			.single();
+	}
+
+	@Test
+	void aDepositBackdatedToBeforeAPaymentDoesNotChangeWhatItWasScoredOn() {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 10_000);
+		Response paid = post(alice, "/v1/transfers", transfer(wallet, openAccount(alice, "WALLET", "INR"), "100"));
+		String checkId = paid.body().get("risk").get("checkId").asString();
+		String before = features(checkId);
+
+		String backdated = Instant.now().minus(Duration.ofHours(1)).toString();
+		assertThat(post(OPERATOR, "/v1/deposits", """
+				{"accountId":"%s","amount":"90000","effectiveAt":"%s"}""".formatted(wallet, backdated)).status())
+			.isEqualTo(201);
+
+		// The payment was scored on what the ledger knew then; the fork in the after-test check replays it too.
+		assertThat(features(checkId)).isEqualTo(before);
+	}
+
+	@Test
+	void anEditedRiskDecisionIsFoundByTheSeal() throws Exception {
+		String alice = newClient("CLIENT");
+		String wallet = fundedWallet(alice, 5_000);
+		String checkId = heldTransfer(alice, wallet, openAccount(newClient("CLIENT"), "WALLET", "INR")).body()
+			.get("risk")
+			.get("checkId")
+			.asString();
+		long event = appDb.sql("SELECT event_seq FROM risk_checks WHERE id = ?::uuid").param(checkId).query(Long.class).single();
+		waitUntil(() -> appDb.sql("SELECT count(*) FROM sealed_events WHERE event_seq = ?").param(event).query(Long.class).single() == 1);
+		String setScore = "UPDATE events SET payload = jsonb_set(payload, '{score}', '%d') WHERE seq = " + event;
+
+		var problems = new ArrayList<String>();
+		try {
+			OWNER_DB.sql(setScore.formatted(100)).update();
+			get(OPERATOR, "/v1/integrity").body().get("problems").forEach(p -> problems.add(p.asString()));
+		}
+		finally {
+			OWNER_DB.sql(setScore.formatted(600)).update();
+		}
+		assertThat(problems).contains("Event " + event + " was changed after it was sealed");
 	}
 
 	@Test

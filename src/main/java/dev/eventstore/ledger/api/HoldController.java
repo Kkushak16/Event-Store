@@ -3,6 +3,7 @@ package dev.eventstore.ledger.api;
 import static dev.eventstore.ledger.api.LedgerController.AMOUNT;
 import static dev.eventstore.ledger.api.LedgerController.KEY;
 import static dev.eventstore.ledger.api.LedgerController.require;
+import static dev.eventstore.ledger.store.Client.Role.AUDITOR;
 import static dev.eventstore.ledger.store.Client.Role.CLIENT;
 import static dev.eventstore.ledger.store.Client.Role.OPERATOR;
 import static org.springframework.http.HttpStatus.CREATED;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 import dev.eventstore.ledger.store.Client;
 import dev.eventstore.ledger.store.Holds;
+import dev.eventstore.ledger.store.RiskHistory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,9 +41,11 @@ class HoldController {
 	private static final long MONTH = 30 * 24 * 3600;
 
 	private final Holds holds;
+	private final RiskHistory history;
 
-	HoldController(Holds holds) {
+	HoldController(Holds holds, RiskHistory history) {
 		this.holds = holds;
+		this.history = history;
 	}
 
 	record HoldRequest(@NotNull UUID fromAccountId, @NotNull UUID toAccountId,
@@ -76,6 +81,19 @@ class HoldController {
 			@PathVariable UUID id, @PathVariable String decision) {
 		require(caller, OPERATOR);
 		return holds.review(caller, key, id, decision.equals("approve"));
+	}
+
+	@GetMapping("/risk/reviews")
+	List<RiskHistory.ReviewView> reviews(@RequestAttribute Client caller, @RequestParam(defaultValue = "0") long after) {
+		require(caller, OPERATOR, AUDITOR);
+		return history.waiting(after);
+	}
+
+	@GetMapping("/risk/checks")
+	List<RiskHistory.CheckView> checks(@RequestAttribute Client caller, @RequestParam UUID account,
+			@RequestParam(defaultValue = "" + Long.MAX_VALUE) long before) {
+		require(caller, OPERATOR, AUDITOR);
+		return history.forPayer(account, before);
 	}
 
 	@PostMapping(path = "/holds/{id}/void", produces = APPLICATION_JSON_VALUE)

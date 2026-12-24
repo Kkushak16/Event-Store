@@ -122,7 +122,9 @@ curl localhost:8082/v1/integrity -H "Authorization: Bearer local-operator-key"
 | `GET /v1/transactions/{id}` | Owner of an account in it, operator, auditor | Both sides of a transaction |
 | `GET /v1/transactions/{id}/receipt` | Owner of an account in it, operator, auditor | Signed proof of a transaction |
 | `POST /v1/forks` | Operator, auditor | Replay history with a different merchant fee or risk scorer |
+| `GET /v1/risk/reviews` | Operator, auditor | Payments the risk check held, oldest first, with score and reasons |
 | `POST /v1/risk/reviews/{holdId}/approve` or `/reject` | Operator | Decide on a payment the risk check held |
+| `GET /v1/risk/checks?account=` | Operator, auditor | Risk decisions on an account's payments, newest first |
 | `GET /v1/integrity` | Operator, auditor | Check the whole ledger and all seals |
 | `GET /v1/reports/trial-balance` | Operator, auditor | Total debits and credits for each kind of account |
 | `POST`, `GET /v1/standing-orders`, `DELETE /v1/standing-orders/{id}` | Client | Repeated payments |
